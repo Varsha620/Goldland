@@ -12,7 +12,7 @@ The current implementation is intentionally dependency-free and browser-based so
 
 - Root: `C:\Users\stuvs\OneDrive\Documents\Goldland`
 - App entry: `index.html`
-- Main app logic: `src/app.js`
+- Main app logic: workflow files under `src/sections/`
 - Main styles: `src/styles.css`
 - Future production schema reference: `src/schema.sql`
 - Static local server: `server.mjs`
@@ -45,14 +45,14 @@ Prototype password:
 goldland2026
 ```
 
-The app can also be opened directly from `index.html`, but prefer the local server for normal verification.
+For a static build, run `npm.cmd run build` and serve the generated `dist/` directory over HTTP.
 
 ## Current Architecture
 
 This is a plain HTML/CSS/JavaScript app with no external dependencies.
 
 - `server.mjs` serves files from the workspace with no-store cache headers.
-- `src/app.js` is a single large stateful frontend file.
+- `scripts/app-source.mjs` assembles the workflow files into a single browser module with shared state.
 - App data starts from a large `seed` object.
 - Runtime state is persisted in `localStorage` under `goldland-state`.
 - Authentication state is stored in `sessionStorage` under `goldland-authenticated`.
@@ -119,7 +119,7 @@ Preserve these behaviours unless the user explicitly asks to change them:
 
 Work with the existing prototype style unless the user asks for a larger migration.
 
-- Prefer focused edits in `src/app.js`, `src/styles.css`, `src/schema.sql`, and tests.
+- Prefer focused edits in the relevant files under `src/sections/`, `src/styles.css`, `src/schema.sql`, and tests.
 - Do not introduce npm dependencies unless the user asks or the feature truly requires it.
 - Do not split the app into a framework as a side effect of a small task.
 - Keep UI dense, operational, and shop-floor friendly.
@@ -172,7 +172,7 @@ For new state collections, add them in:
 
 ## Known Sensitive Files
 
-- `src/app.js` is very large. Use search before editing. Do not rewrite broad sections unless necessary.
+- Search the workflow folders under `src/sections/` before editing.
 - `src/styles.css` contains both modern app styling and classic legacy-window styling. Match the local class patterns around the screen you change.
 - `src/schema.sql` is the future database contract. Keep it aligned with new durable workflows.
 - `tests/smoke.test.mjs` is intentionally string-heavy. It protects important business coverage in this prototype.
@@ -180,7 +180,7 @@ For new state collections, add them in:
 ## Suggested Agent Workflow
 
 1. Read `README.md`, `package.json`, and this file first.
-2. Search for the target workflow in `src/app.js` with exact labels or function names.
+2. Search for the target workflow under `src/sections/` with exact labels or function names.
 3. Inspect nearby helper and setup functions before editing.
 4. Make the smallest complete change that preserves existing screens.
 5. Update CSS only where the changed screen needs layout or polish.

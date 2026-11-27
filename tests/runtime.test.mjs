@@ -1,9 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { readAppSource } from "../scripts/app-source.mjs";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 
-const appSource = await readFile("src/app.js", "utf8");
+const appSource = await readAppSource();
 const storage = new Map();
 const storageApi = {
   getItem(key) {

@@ -53,6 +53,23 @@ npm.cmd test
 
 The test suite includes smoke checks plus runtime checks for billing calculations, DMD return logic, sales-order advance/refund behavior, and demo-data initialization.
 
+## Edit and build
+
+Edit the JavaScript under `src/sections/`. The folders follow the app workflows:
+
+| Folder | What to edit there |
+| --- | --- |
+| `core` | App startup, shared state, browser storage, navigation and event dispatch |
+| `billing` | Sales and purchases, entry grids, invoice previews and diamond calculations |
+| `stock`, `barcode` | Inventory records, stock posting, tag entry and printing |
+| `work-orders` | Smith, jeweller, refining, sample, polishing, service and complimentary workflows |
+| `accounts`, `masters`, `schemes` | Account vouchers, master data and schemes |
+| `reports` | Financial, sales, purchase, inventory and operational reports |
+
+`scripts/app-source.mjs` lists the sections in execution order. The local server assembles them for each request, so refresh the page after an edit. The sections share one browser-module scope. Add new files to the ordered list and keep initialization and listener order in mind when moving code.
+
+Run `npm.cmd run build` to generate the browser files in `dist/` for static serving. Run `npm.cmd test` to verify the same assembled JavaScript the browser receives. The HTTP integration test needs access to loopback.
+
 ## GitHub
 
 Repository remote:

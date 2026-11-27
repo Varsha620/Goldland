@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { readAppSource } from "../scripts/app-source.mjs";
 
-const app = await readFile("src/app.js", "utf8");
+const app = await readAppSource();
 const css = await readFile("src/styles.css", "utf8");
 const schema = await readFile("src/schema.sql", "utf8");
 

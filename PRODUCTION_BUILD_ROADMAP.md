@@ -4,6 +4,18 @@ Use this file as the master prompt/handoff for continuing the Goldland jewellery
 
 ## Project Summary
 
+### Client trial target for 28 December 2026
+
+| Dates | Delivery milestone | Evidence required |
+| --- | --- | --- |
+| 28 Nov–4 Dec | Establish shop acceptance cases and build the protected trial foundation | Agreed workflows, sanitized reference bills and balances, separate trial database, server-side sign-in and role checks |
+| 5–11 Dec | Make daily billing and inventory persistent | Create, reopen, print and reverse sales and purchases. Verify barcode and stock movements, duplicate-save handling and concurrent updates against the database |
+| 12–18 Dec | Complete remaining client workflows and reconcile results | Verify DMD, work orders, stock transfers and adjustments, accounts, PDC, schemes and reports with shop examples. Check money to the paise and weights at the required precision |
+| 19–25 Dec | Rehearse with shop staff on the trial environment | Validate roles and separation from live data, reconcile invoice, stock and ledger totals, check prints and exports, and restore a backup into a fresh database |
+| 26–28 Dec | Resolve release blockers and repeat sign-off checks | Staff and accountant accept the workflows and reconciliations. Access controls, recovery and the critical journeys pass on the release build |
+
+Before sharing the trial link, verify HTTPS, server-enforced permissions, secure sessions, sign-in throttling, and audit history for material changes. Use trial accounts and sanitized data. Treat unauthorized access, lost or duplicate postings, incorrect amounts or weights, failed restores and broken agreed workflows as release blockers. Keep the client link private until those checks pass.
+
 Goldland is a jewellery ERP/POS system intended to replace an existing desktop jewellery accounting application. The current implementation is a dependency-free browser prototype with many old-software-style screens already built.
 
 Workspace:
@@ -59,7 +71,7 @@ The app is currently a prototype with mostly local/in-memory style behavior. It 
 ## Important Existing Files
 
 ```text
-src/app.js        Main application logic and screen rendering
+src/sections/     Application logic and screen rendering by workflow
 src/styles.css    All UI styling
 src/schema.sql    Planned production database schema
 tests/smoke.test.mjs
@@ -77,7 +89,7 @@ Follow these rules strictly:
 - Keep old-software screen familiarity where the user has provided screenshots.
 - Preserve existing menu names unless the user asks to rename them.
 - Avoid breaking already working prototype flows.
-- Run `node --check src\app.js` after JS edits.
+- Run `npm.cmd run build` and `node --check dist\src\app.js` after JS edits.
 - Run `npm.cmd test` after meaningful edits.
 - If changing UI, inspect existing CSS patterns before adding new ones.
 - Fix shared layout problems with shared classes when possible.
@@ -511,12 +523,12 @@ Use this prompt to continue safely:
 
 ```text
 You are continuing the Goldland jewellery ERP project in C:\Users\stuvs\OneDrive\Documents\Goldland.
-Read PRODUCTION_BUILD_ROADMAP.md, README.md, src/app.js, src/styles.css, src/schema.sql, and tests/smoke.test.mjs.
+Read PRODUCTION_BUILD_ROADMAP.md, README.md, the relevant files under src/sections/, src/styles.css, src/schema.sql, and tests/smoke.test.mjs.
 
 Do not rewrite the whole app.
 Work module by module.
 Preserve existing screen names and old-software familiarity.
-Run node --check src\app.js and npm.cmd test after meaningful edits.
+Run npm.cmd run build, node --check dist\src\app.js, and npm.cmd test after meaningful edits.
 
 Current goal:
 [REPLACE THIS WITH THE MODULE TASK]

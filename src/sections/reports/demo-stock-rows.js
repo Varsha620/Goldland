@@ -1,0 +1,110 @@
+const ITEM_WISE_CLOSING_STOCK = [
+  { itemType: "Gold", subGroup: "", itemId: "AG", name: "ANKLET", nos: 122, grossWeight: 485.960, stoneWeight: -0.330, netWeight: 486.293 },
+  { itemType: "Gold", subGroup: "", itemId: "BR", name: "BABY RING", nos: 40, grossWeight: 8.674, stoneWeight: 0.000, netWeight: 8.674 },
+  { itemType: "Gold", subGroup: "", itemId: "B", name: "BANGLE", nos: 340, grossWeight: 2308.922, stoneWeight: 0.160, netWeight: 2308.764 },
+  { itemType: "Gold", subGroup: "", itemId: "BB", name: "BANGLE SMALL", nos: 26, grossWeight: 12.680, stoneWeight: -0.240, netWeight: 12.920 },
+  { itemType: "Diamond", subGroup: "", itemId: "BRSL", name: "BIRTH STONE PENTANT", nos: 1, grossWeight: 2.250, stoneWeight: 0.000, netWeight: 2.250 },
+  { itemType: "Diamond", subGroup: "", itemId: "BSR", name: "BIRTH STONE RING", nos: 9, grossWeight: 40.210, stoneWeight: 0.000, netWeight: 40.210 },
+  { itemType: "Gold", subGroup: "", itemId: "BL", name: "BRACELET", nos: 102, grossWeight: 435.201, stoneWeight: -3.062, netWeight: 438.254 },
+  { itemType: "Gold", subGroup: "", itemId: "C", name: "CHAIN", nos: 113, grossWeight: 1572.023, stoneWeight: 0.000, netWeight: 1572.005 },
+  { itemType: "Gold", subGroup: "", itemId: "CM", name: "CHUTY MATTY", nos: 0, grossWeight: 1.570, stoneWeight: 0.000, netWeight: 1.570 },
+  { itemType: "Pure Gold", subGroup: "", itemId: "CN", name: "COIN", nos: -1, grossWeight: 6.954, stoneWeight: 29.588, netWeight: -22.634 },
+  { itemType: "Other", subGroup: "", itemId: "CP", name: "COPPER", nos: 0, grossWeight: 15.350, stoneWeight: 0.000, netWeight: 15.350 },
+  { itemType: "Gold", subGroup: "", itemId: "CT", name: "CUTPIECE", nos: 0, grossWeight: 106.260, stoneWeight: 0.690, netWeight: 105.570 },
+  { itemType: "Diamond", subGroup: "", itemId: "DBR", name: "DIAMOND BRACELET", nos: 20, grossWeight: 61.880, stoneWeight: 0.100, netWeight: 61.780 },
+  { itemType: "Diamond", subGroup: "", itemId: "DC", name: "DIAMOND CHAIN", nos: 6, grossWeight: 19.760, stoneWeight: 0.000, netWeight: 19.760 },
+  { itemType: "Diamond", subGroup: "", itemId: "DDD", name: "DIAMOND DROPS", nos: 217, grossWeight: 114.750, stoneWeight: -0.140, netWeight: 114.890 },
+  { itemType: "Diamond", subGroup: "", itemId: "DL", name: "DIAMOND LOCKET", nos: 33, grossWeight: 33.710, stoneWeight: 0.146, netWeight: 33.564 },
+  { itemType: "Diamond", subGroup: "", itemId: "DN", name: "DIAMOND NECKLACE", nos: 12, grossWeight: 43.340, stoneWeight: 0.790, netWeight: 42.550 },
+  { itemType: "Diamond", subGroup: "", itemId: "DD", name: "DIAMOND RING", nos: 128, grossWeight: 128.420, stoneWeight: 0.678, netWeight: 127.742 },
+  { itemType: "Gold", subGroup: "", itemId: "D", name: "DROPS", nos: 2435, grossWeight: 1817.401, stoneWeight: -9.738, netWeight: 1827.139 },
+  { itemType: "Gold", subGroup: "", itemId: "ST", name: "DROPS STUD", nos: 827, grossWeight: 237.100, stoneWeight: -0.880, netWeight: 237.980 },
+  { itemType: "Gold", subGroup: "", itemId: "L", name: "LOCKET", nos: 355, grossWeight: 500.250, stoneWeight: -0.750, netWeight: 501.000 }
+];
+const BARCODE_WISE_CLOSING_STOCK = [
+  { iid: "BRSL", name: "BIRTH STONE PENTANT", itemCategory: "Diamond", description: "Emerald 916", barcode: "BRSL000001", nos: 1, gross: 2.250, stone: 0.280, net: 1.970, stnChr: 0.00, mc: 1478.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "PEARL", barcode: "BSR000001", nos: 1, gross: 5.220, stone: 0.570, net: 4.650, stnChr: 0.00, mc: 3487.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "GOMEDA", barcode: "BSR000002", nos: 1, gross: 5.480, stone: 0.530, net: 4.950, stnChr: 0.00, mc: 3713.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "JADE 916", barcode: "BSR000003", nos: 1, gross: 2.620, stone: 0.120, net: 2.500, stnChr: 0.00, mc: 1875.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "GARNET", barcode: "BSR000004", nos: 1, gross: 4.950, stone: 0.320, net: 4.630, stnChr: 0.00, mc: 3473.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "SYNTHETIC", barcode: "BSR000005", nos: 1, gross: 5.210, stone: 0.360, net: 4.850, stnChr: 0.00, mc: 3638.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "EMERALD", barcode: "BSR000006", nos: 1, gross: 5.930, stone: 0.500, net: 5.430, stnChr: 0.00, mc: 4073.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "YELLOW SAPPHIRE", barcode: "BSR000007", nos: 1, gross: 2.570, stone: 0.440, net: 2.130, stnChr: 0.00, mc: 1598.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "ONYX 916", barcode: "BSR000008", nos: 1, gross: 2.920, stone: 0.300, net: 2.620, stnChr: 0.00, mc: 1965.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "GOMEDA", barcode: "BSR000009", nos: 1, gross: 5.460, stone: 0.530, net: 4.930, stnChr: 0.00, mc: 3698.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "PEARL", barcode: "BSR000010", nos: 1, gross: 5.070, stone: 0.410, net: 4.660, stnChr: 0.00, mc: 3495.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "Old Stock", transDate: "28/07/2023", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "", barcode: "BSR000011", nos: 1, gross: 4.490, stone: 0.400, net: 4.090, stnChr: 4200.00, mc: 0.00, vaPerc: 20.00, pmc: 0.000, salesPrice: 0.00, smithName: "", transDate: "11/10/2024", type: "Diamond", model: "", size: "" },
+  { iid: "BSR", name: "BIRTH STONE RING", itemCategory: "Diamond", description: "", barcode: "BSR000012", nos: 1, gross: 3.980, stone: 0.300, net: 3.680, stnChr: 5250.00, mc: 0.00, vaPerc: 20.00, pmc: 0.000, salesPrice: 0.00, smithName: "", transDate: "15/11/2024", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18K 9 PCS", barcode: "DBR000030", nos: 1, gross: 1.850, stone: 0.000, net: 1.850, stnChr: 0.00, mc: 2035.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "B G C Gold", transDate: "29/01/2025", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18K 6 PCS", barcode: "DBR000032", nos: 1, gross: 2.160, stone: 0.000, net: 2.160, stnChr: 0.00, mc: 2376.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "B G C Gold", transDate: "29/01/2025", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18k 10 pcs", barcode: "DBR000027", nos: 1, gross: 4.040, stone: 0.000, net: 4.040, stnChr: 0.00, mc: 4848.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "SABNA ARTS", transDate: "07/10/2024", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18K5Pcs", barcode: "DBR000012", nos: 1, gross: 1.860, stone: 0.000, net: 1.860, stnChr: 0.00, mc: 2232.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "MIO DIAMOND", transDate: "19/01/2024", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18k 10pcs", barcode: "DBR000014", nos: 1, gross: 4.040, stone: 0.000, net: 4.040, stnChr: 0.00, mc: 4848.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "ORIEL DIAMOND", transDate: "19/01/2024", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18k 16pcs", barcode: "DBR000015", nos: 1, gross: 3.540, stone: 0.000, net: 3.540, stnChr: 0.00, mc: 4248.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "ORIEL DIAMOND", transDate: "19/01/2024", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18k 12pcs", barcode: "DBR000016", nos: 1, gross: 3.760, stone: 0.000, net: 3.760, stnChr: 0.00, mc: 4512.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "ORIEL DIAMOND", transDate: "19/01/2024", type: "Diamond", model: "", size: "" },
+  { iid: "DBR", name: "DIAMOND BRACELET", itemCategory: "Diamond", description: "18k 12pcs", barcode: "DBR000017", nos: 1, gross: 3.660, stone: 0.000, net: 3.660, stnChr: 0.00, mc: 4392.00, vaPerc: 0.00, pmc: 0.000, salesPrice: 0.00, smithName: "ORIEL DIAMOND", transDate: "19/01/2024", type: "Diamond", model: "", size: "" }
+];
+const CATEGORY_WISE_CLOSING_STOCK = [
+  { name: "Pure Gold", nos: -1, grossWeight: 112.703, stoneWeight: 29.588, netWeight: 83.115 },
+  { name: "Other", nos: -1, grossWeight: -30.760, stoneWeight: 0.300, netWeight: -31.060 },
+  { name: "Gold", nos: 4902, grossWeight: 10251.869, stoneWeight: -23.570, netWeight: 10275.400 },
+  { name: "Diamond", nos: 480, grossWeight: 542.700, stoneWeight: 1.774, netWeight: 540.926 },
+  { name: "Silver", nos: 422, grossWeight: 7804.950, stoneWeight: 0.000, netWeight: 7804.950 }
+];
+const TYPE_WISE_CLOSING_STOCK = [
+  { name: "24ct", nos: -1, grossWeight: 112.703, stoneWeight: 29.588, netWeight: 83.115 },
+  { name: "Other", nos: -1, grossWeight: 0.000, stoneWeight: 0.000, netWeight: 0.000 },
+  { name: "Old Gold", nos: 0, grossWeight: 773.720, stoneWeight: 1.110, netWeight: 772.610 },
+  { name: "Old Silver", nos: 0, grossWeight: 601.200, stoneWeight: 0.000, netWeight: 601.200 },
+  { name: "22ct", nos: 5030, grossWeight: 10023.329, stoneWeight: -24.180, netWeight: 10047.470 },
+  { name: "Silver", nos: 310, grossWeight: 6718.280, stoneWeight: 0.000, netWeight: 6718.280 },
+  { name: "18ct", nos: 464, grossWeight: 452.230, stoneWeight: 1.574, netWeight: 450.656 }
+];
+const PRODUCT_WISE_CLOSING_STOCK = [
+  { name: "GOLD", itemName: "CHAIN", nos: 113, grossWeight: 1572.023, stoneWeight: 0.000, netWeight: 1572.005 },
+  { name: "DIAMOND", itemName: "DIAMOND LOCKET", nos: 33, grossWeight: 33.710, stoneWeight: 0.146, netWeight: 33.564 }
+];
+const DIAMOND_CLOSING_STOCK = [
+  { name: "DIAMOND NECKLACE", barcode: "DN000001", smithName: "Old Stock", nos: 1.00, gross: 7.840, stone: 0.000, net: 7.840, salesAmt: 0, dmdCarat: 0.540, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 54000, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000002", smithName: "Old Stock", nos: 1.00, gross: 6.300, stone: 0.000, net: 6.300, salesAmt: 0, dmdCarat: 0.200, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 20000, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000004", smithName: "ORIEL DIAMOND", nos: 1.00, gross: 3.600, stone: 0.000, net: 3.600, salesAmt: 0, dmdCarat: 0.080, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 4640, sellingRate: 8000, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000006", smithName: "ORIEL DIAMOND", nos: 1.00, gross: 2.810, stone: 0.000, net: 2.810, salesAmt: 0, dmdCarat: 0.090, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 5220, sellingRate: 9000, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000008", smithName: "MIO DIAMOND", nos: 1.00, gross: 2.980, stone: 0.000, net: 2.980, salesAmt: 4560, dmdCarat: 0.080, dmdCaratType: "Cnt", purchaseRate: 5747.65, crtPuRate: 4560, sellingRate: 8800, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000011", smithName: "B G C Gold", nos: 1.00, gross: 3.320, stone: 0.000, net: 3.320, salesAmt: 3480, dmdCarat: 0.060, dmdCaratType: "Cnt", purchaseRate: 6098.79, crtPuRate: 3480, sellingRate: 6600, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000015", smithName: "MAKEIDA GOLD", nos: 1.00, gross: 3.010, stone: 0.000, net: 3.010, salesAmt: 5319.99, dmdCarat: 0.090, dmdCaratType: "Cnt", purchaseRate: 6552.49, crtPuRate: 5319.99, sellingRate: 9900, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000017", smithName: "MAKEIDA GOLD", nos: 1.00, gross: 1.740, stone: 0.000, net: 1.740, salesAmt: 7200, dmdCarat: 0.120, dmdCaratType: "Cnt", purchaseRate: 6634.48, crtPuRate: 7200, sellingRate: 13200, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000021", smithName: "NASEERA GOLD", nos: 1.00, gross: 2.660, stone: 0.000, net: 2.660, salesAmt: 0, dmdCarat: 0.050, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 5500, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000022", smithName: "MIO DIAMOND", nos: 1.00, gross: 2.940, stone: 0.000, net: 2.940, salesAmt: 1140, dmdCarat: 0.020, dmdCaratType: "Cnt", purchaseRate: 10699.31, crtPuRate: 1140, sellingRate: 2200, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000024", smithName: "MAKEIDA GOLD", nos: 1.00, gross: 3.750, stone: 0.790, net: 2.960, salesAmt: 9380, dmdCarat: 0.160, dmdCaratType: "Cnt", purchaseRate: 13855.13, crtPuRate: 9380, sellingRate: 17600, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000025", smithName: "AJAYA KUMAR", nos: 1.00, gross: 2.770, stone: 0.000, net: 2.770, salesAmt: 0, dmdCarat: 0.050, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 3960, sellingRate: 5500, purchaseMC: 0, salesMC: 4570, goldRate: 11508.75 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000026", smithName: "LEENA KAKKAD", nos: 1.00, gross: 6.300, stone: 0.000, net: 6.300, salesAmt: 14400, dmdCarat: 0.200, dmdCaratType: "Cnt", purchaseRate: 11924.55, crtPuRate: 14400, sellingRate: 44000, purchaseMC: 0, salesMC: 10395, goldRate: 11924.55 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000027", smithName: "B G C GOLD", nos: 1.00, gross: 3.210, stone: 0.000, net: 3.210, salesAmt: 1740, dmdCarat: 0.030, dmdCaratType: "Cnt", purchaseRate: 11822.86, crtPuRate: 1740, sellingRate: 3300, purchaseMC: 2723, salesMC: 5297, goldRate: 11822.86 },
+  { name: "DIAMOND NECKLACE", barcode: "DN000028", smithName: "B G C GOLD", nos: 1.00, gross: 2.820, stone: 0.000, net: 2.820, salesAmt: 1740, dmdCarat: 0.030, dmdCaratType: "Cnt", purchaseRate: 11879.78, crtPuRate: 1740, sellingRate: 3300, purchaseMC: 2392, salesMC: 4653, goldRate: 11879.78 },
+  { name: "BIRTH STONE RING", barcode: "BSR000001", smithName: "Old Stock", nos: 1.00, gross: 5.220, stone: 0.570, net: 4.650, salesAmt: 0, dmdCarat: 2.850, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 2280, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "BIRTH STONE RING", barcode: "BSR000002", smithName: "Old Stock", nos: 1.00, gross: 5.480, stone: 0.530, net: 4.950, salesAmt: 0, dmdCarat: 2.650, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 2120, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "BIRTH STONE RING", barcode: "BSR000003", smithName: "Old Stock", nos: 1.00, gross: 2.620, stone: 0.120, net: 2.500, salesAmt: 0, dmdCarat: 0.600, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 480, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "BIRTH STONE RING", barcode: "BSR000004", smithName: "Old Stock", nos: 1.00, gross: 4.950, stone: 0.320, net: 4.630, salesAmt: 0, dmdCarat: 1.600, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 1280, purchaseMC: 0, salesMC: 0, goldRate: 0 },
+  { name: "BIRTH STONE RING", barcode: "BSR000005", smithName: "Old Stock", nos: 1.00, gross: 5.210, stone: 0.360, net: 4.850, salesAmt: 0, dmdCarat: 1.800, dmdCaratType: "Cnt", purchaseRate: 0, crtPuRate: 0, sellingRate: 1440, purchaseMC: 0, salesMC: 0, goldRate: 0 }
+];
+const STOCK_COMPARE_ROWS = [
+  stockCompareRow("Diamond", "BRSL", "BIRTH STONE PENTANT", 1, 2.250, 0.000, 2.250, 1, 2.250, 0.280, 1.970),
+  stockCompareRow("Diamond", "BSR", "BIRTH STONE RING", 9, 40.210, 0.000, 40.210, 12, 53.900, 4.780, 49.120),
+  stockCompareRow("Diamond", "DBR", "DIAMOND BRACELET", 20, 61.880, 0.100, 61.780, 32, 107.700, 0.100, 107.600),
+  stockCompareRow("Diamond", "DC", "DIAMOND CHAIN", 6, 19.760, 0.000, 19.760, 9, 31.530, 0.000, 31.530),
+  stockCompareRow("Diamond", "DD", "DIAMOND RING", 128, 128.420, 0.678, 127.742, 162, 162.350, 0.678, 161.638),
+  stockCompareRow("Diamond", "DDD", "DIAMOND DROPS", 217, 114.750, -0.140, 114.890, 327, 163.460, 0.080, 163.376),
+  stockCompareRow("Diamond", "DL", "DIAMOND LOCKET", 33, 33.710, 0.146, 33.564, 41, 41.230, 0.146, 41.084),
+  stockCompareRow("Diamond", "DN", "DIAMOND NECKLACE", 12, 43.340, 0.790, 42.550, 15, 56.050, 0.790, 55.260),
+  stockCompareRow("Diamond", "DNR", "NAVARATNA RNG", 6, 48.010, 0.200, 47.810, 7, 59.300, 0.000, 59.300),
+  stockCompareRow("Diamond", "TDB", "TALIA DIAMOND BANGLE", 0, 0.000, 0.000, 0.000, 0, 0.000, 0.000, 0.000),
+  stockCompareRow("Diamond", "TDBR", "TALIA DIAMOND BRACELET", 2, 3.430, 0.000, 3.430, 2, 3.430, 0.000, 3.430),
+  stockCompareRow("Diamond", "TDC", "TALIA DIAMOND CHAIN", 0, 0.000, 0.000, 0.000, 0, 0.000, 0.000, 0.000),
+  stockCompareRow("Diamond", "TDD", "TALIA DIAMOND RING", 15, 12.950, 0.000, 12.950, 15, 12.950, 0.000, 12.950),
+  stockCompareRow("Diamond", "TDDD", "TALIA DIAMOND DROPS", 19, 13.920, 0.000, 13.920, 19, 13.920, 0.000, 13.920),
+  stockCompareRow("Diamond", "TDL", "TALIA DIAMOND LOCKET", 8, 4.870, 0.000, 4.870, 8, 4.870, 0.000, 4.870),
+  stockCompareRow("Diamond", "TDN", "TALIA DIAMOND NECKLACE", 4, 15.200, 0.000, 15.200, 4, 15.200, 0.000, 15.200),
+  stockCompareRow("Gold", "AG", "ANKLET", 120, 473.240, -0.330, 473.573, 598, 4209.512, 3.190, 4206.331),
+  stockCompareRow("Gold", "B", "BANGLE", 340, 2308.922, 0.160, 2308.764, 1439, 11706.459, 5.190, 11710.409),
+  stockCompareRow("Gold", "BB", "BANGLE SMALL", 26, 12.680, -0.240, 12.920, 0, 0.000, 0.000, 0.000),
+  stockCompareRow("Gold", "BL", "BRACELET", 102, 435.201, -3.062, 438.254, 656, 3986.572, 37.910, 3948.663)
+];
