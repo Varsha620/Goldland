@@ -2,8 +2,15 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
+import { readAppSource } from "../scripts/app-source.mjs";
 
-const appSource = await readFile("src/app.js", "utf8");
+const appSource = await readAppSource();
+const pagesSource = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
+assert.equal(
+  pagesSource.replace(/\r\n/g, "\n"),
+  appSource.replace(/\r\n/g, "\n"),
+  "Run npm run build to refresh the tracked GitHub Pages bundle"
+);
 const storage = new Map([["goldland-state", "MAIN-DATA-MUST-STAY-UNCHANGED"], ["goldland-authenticated", "true"]]);
 const storageApi = {
   getItem(key) {

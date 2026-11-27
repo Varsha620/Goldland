@@ -1,0 +1,62 @@
+import { readFile } from "node:fs/promises";
+
+// The application uses shared module state. Keep startup and listener order here.
+const sections = [
+  "core/menu-options",
+  "reports/demo-stock-rows",
+  "core/demo-seed",
+  "core/session-state",
+  "core/storage",
+  "masters/records",
+  "billing/records",
+  "work-orders/smith-jeweller-records",
+  "stock/records",
+  "work-orders/sample-polishing-service-records",
+  "work-orders/refining-records",
+  "work-orders/complimentary-records",
+  "core/state-helpers",
+  "core/render",
+  "core/utilities",
+  "core/dashboard",
+  "billing/transaction-screens",
+  "work-orders/complimentary-screens",
+  "stock/screens",
+  "work-orders/screens",
+  "masters/screens",
+  "schemes/screens",
+  "accounts/screens",
+  "reports/financial",
+  "reports/navigation-and-work-orders",
+  "reports/deposits-due-tax",
+  "reports/sales-toolbar",
+  "reports/purchase",
+  "reports/sales",
+  "reports/stock",
+  "billing/entry-fields",
+  "billing/entry-rows",
+  "billing/register-and-preview",
+  "core/weight-entry",
+  "core/event-bindings",
+  "accounts/actions",
+  "work-orders/complimentary-actions",
+  "work-orders/stock-and-job-bindings",
+  "billing/entry-bindings",
+  "core/action-dispatch",
+  "core/record-picker",
+  "core/dialogs",
+  "core/forms-and-startup",
+  "billing/diamond-purchase",
+  "barcode/entry-and-printing",
+  "barcode/list-and-edit",
+  "barcode/reports",
+  "stock/bill-posting",
+  "billing/diamond-money",
+  "work-orders/posting",
+];
+
+export async function readAppSource() {
+  const sources = await Promise.all(sections.map((section) =>
+    readFile(new URL(`../src/sections/${section}.js`, import.meta.url), "utf8")
+  ));
+  return sources.join("");
+}

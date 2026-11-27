@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node --preserve-symlinks-main scripts/build.mjs",
     "start": "node --preserve-symlinks-main server.mjs",
-    "test": "node --preserve-symlinks-main tests/smoke.test.mjs && node --preserve-symlinks-main tests/runtime.test.mjs && node --preserve-symlinks-main tests/staff-testing.test.mjs"
+    "test": "node --preserve-symlinks-main tests/smoke.test.mjs && node --preserve-symlinks-main tests/runtime.test.mjs && node --preserve-symlinks-main tests/staff-testing.test.mjs && node --preserve-symlinks-main tests/server.test.mjs"
   }
 }
