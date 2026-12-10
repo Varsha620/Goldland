@@ -44,6 +44,7 @@ const sections = [
   "core/action-dispatch",
   "core/record-picker",
   "core/dialogs",
+  "core/shared-workspace",
   "core/forms-and-startup",
   "billing/diamond-purchase",
   "barcode/entry-and-printing",
@@ -54,9 +55,15 @@ const sections = [
   "work-orders/posting",
 ];
 
-export async function readAppSource() {
+export async function readAppSections() {
   const sources = await Promise.all(sections.map((section) =>
     readFile(new URL(`../src/sections/${section}.js`, import.meta.url), "utf8")
   ));
   return sources.join("");
+}
+
+export async function readAppSource() {
+  return 'import { normalizePaymentBreakup, calculateBillLine, calculateMakingChargeWeight, calculateMakingChargeAmount, resolveMakingChargePair, billFinancials, sumLines, calculatePurchaseFinancials } from "./shared/invoice-calculations.js";\n'
+    + 'import { renderInvoiceCopy } from "./shared/invoice-copy.js";\n'
+    + await readAppSections();
 }

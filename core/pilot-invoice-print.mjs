@@ -1,0 +1,47 @@
+import { renderInvoiceCopy } from "../src/shared/invoice-copy.js";
+
+const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const money = (value) => currency.format(value ?? 0);
+const grams = (value) => `${Number(value ?? 0).toFixed(4)} g`;
+const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+
+function table(headers, rows) {
+  const cells = (values, tag) => values.map((value) => `<${tag}>${escape(value)}</${tag}>`).join("");
+  return `<div class="table-wrap"><table><thead><tr>${cells(headers, "th")}</tr></thead><tbody>${rows.map((row) =>
+    `<tr>${cells(row, "td")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+export function printPilotInvoice(sale) {
+  const payments = sale.payment;
+  const names = { cash: "Cash", gpay: "Google Pay", card: "Card", bank: "Bank", other: "Other" };
+  const modes = Object.entries(names).filter(([key]) => payments?.breakup[key]).map(([key, name]) =>
+    `${name} ${money(payments.breakup[key] / 100)}`);
+  if (payments?.breakup.reference) modes.push(payments.breakup.reference);
+  const copy = renderInvoiceCopy({
+    id: escape(sale.id),
+    date: escape(new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short"
+    }).format(new Date(sale.postedAt))),
+    time: "",
+    customer: escape(sale.customer?.name || "—"),
+    phone: escape(sale.customer?.phone || ""),
+    address: escape(sale.customer?.address || ""),
+    staffName: escape(sale.postedBy),
+    rateSnapshot: [...new Set(sale.lines.map(({ rate }) => money(rate)))].join(", "),
+    paymentMode: escape(modes.join(" · ") || "Unpaid"),
+    lines: sale.lines.map((line) => ({ ...line, itemName: [line.itemName, line.barcode].filter(Boolean).join(" · ") })),
+    discount: (sale.discountPaise ?? 0) / 100,
+    taxAmount: sale.lines.reduce((total, line) => total + line.tax, 0),
+    amount: sale.totalPaise / 100,
+    paid: (payments?.receivedPaise ?? 0) / 100,
+    balance: (payments?.balancePaise ?? sale.totalPaise) / 100
+  }, {
+    table, money, grams,
+    documentStatus: sale.reversal ? "Reversed invoice" : "",
+    balanceLabel: payments?.refundPaise ? "Refund due" : "Balance"
+  });
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Goldland invoice</title>
+<link rel="stylesheet" href="/src/styles.css"><script type="module" src="/pilot/print.js"></script>
+<body><button id="print-invoice" class="primary no-print" type="button">Print customer copy</button>${copy}</body></html>`;
+}

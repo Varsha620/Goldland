@@ -4,7 +4,7 @@ let screenTransitionTimer = null;
 function render({ animateScreen = false, contentScrollTop = null } = {}) {
   const currentSidebar = document.querySelector(".sidebar");
   if (currentSidebar) preservedSidebarScroll = currentSidebar.scrollTop;
-  document.getElementById("app").innerHTML = authenticated ? appShell() : loginScreen();
+  document.getElementById("app").innerHTML = sharedWorkspace ? sharedWorkspaceShell() : authenticated ? appShell() : loginScreen();
   const sidebar = document.querySelector(".sidebar");
   if (sidebar) sidebar.scrollTop = preservedSidebarScroll;
   const content = document.querySelector(".content");
@@ -70,6 +70,10 @@ function renderScreen() {
   const content = document.querySelector(".content");
   const sidebar = document.querySelector(".sidebar");
   if (sidebar) preservedSidebarScroll = sidebar.scrollTop;
+  if (sharedWorkspace && (sharedScreenConnected() || sharedSalePending || sharedPurchasePending || sharedStockDocumentPending)) {
+    void refreshSharedWorkspace();
+    return;
+  }
   if (!content || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     render({ animateScreen: true, contentScrollTop: 0 });
     return;
@@ -116,7 +120,7 @@ function appShell() {
       ${sidebar()}
       <section class="workspace">
         ${topbar()}
-        <div class="content">${route()}</div>
+        <div class="content">${sharedWorkspace ? sharedScreenContent() : route()}</div>
       </section>
     </main>
   `;
@@ -245,8 +249,9 @@ function topbar() {
         ${globalSearchResults()}
       </label>
       <div class="topbar-rate-area">
-        <div class="rate-strip">${rateText}</div>
-        <button class="rate-update-button" data-action="open-rate">Rate Update</button>
+        ${sharedWorkspace ? `<a href="/pilot/tools">Pilot tools</a>` : `
+          <div class="rate-strip">${rateText}</div>
+          <button class="rate-update-button" data-action="open-rate">Rate Update</button>`}
       </div>
     </header>
   `;

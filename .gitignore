@@ -6,6 +6,9 @@ node_modules/
 *.db
 *.sqlite
 *.sqlite3
+*.glbk
+*.recovery-key
+.goldland-recovery-*/
 dist/
 build/
 coverage/

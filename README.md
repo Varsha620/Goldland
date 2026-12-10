@@ -66,7 +66,7 @@ Edit the JavaScript under `src/sections/`. The folders follow the app workflows:
 | `accounts`, `masters`, `schemes` | Account vouchers, master data and schemes |
 | `reports` | Financial, sales, purchase, inventory and operational reports |
 
-`scripts/app-source.mjs` lists the sections in execution order. The local server assembles them for each request, so refresh the page after an edit. The sections share one browser-module scope. Add new files to the ordered list and keep initialization and listener order in mind when moving code.
+`scripts/app-source.mjs` lists the sections in execution order. The local server assembles them for each request, so refresh the page after an edit. The sections share one browser-module scope. Add new files to the ordered list and keep initialization and listener order in mind when moving code. Invoice calculation functions used by the browser and intended for server-side posting live in `src/shared/invoice-calculations.js`.
 
 Run `npm.cmd run build` to generate the browser files in `dist/` for static serving. Run `npm.cmd test` to verify the same assembled JavaScript the browser receives. The HTTP integration test needs access to loopback.
 

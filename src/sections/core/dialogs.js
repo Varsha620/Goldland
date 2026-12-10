@@ -624,7 +624,7 @@ function openItemMasterModal(recordId = "") {
 }
 
 function setupItemMasterModal() {
-  const form = document.querySelector('[data-form="itemMaster"]');
+  const form = document.querySelector('.modal-backdrop [data-form="itemMaster"]');
   if (!form) return;
   const recalc = () => {
     const openingGross = Number(form.querySelector('[name="openingGross"]')?.value || 0);

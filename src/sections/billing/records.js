@@ -57,17 +57,6 @@ function normalizeBill(bill) {
   };
 }
 
-function normalizePaymentBreakup(paymentBreakup = {}) {
-  return {
-    cash: Number(paymentBreakup.cash || 0),
-    gpay: Number(paymentBreakup.gpay || 0),
-    card: Number(paymentBreakup.card || 0),
-    bank: Number(paymentBreakup.bank || 0),
-    other: Number(paymentBreakup.other || 0),
-    reference: paymentBreakup.reference || ""
-  };
-}
-
 function normalizeOrderAdvanceRecord(record = {}, type = "advance") {
   const isRefund = type === "refund" || record.type === "refund";
   const advanceAmount = Number(record.advanceAmount || record.totalAmount || 0);
@@ -658,105 +647,6 @@ function normalizeDmdPurchaseStoneLine(line = {}) {
   const amount = dmdMoneyTerms([[normalized.caratCent,normalized.purchaseRate]]);
   return { ...normalized, amount };
 }
-
-function calculateBillLine(line, sectionKey = "sales", fallbackAmount = 0) {
-  const isWeightDeductSection = (sectionKey === "exchange" || sectionKey === "purchase");
-  const wStn = Math.max(0, Number(line.gross || 0) - Number(line.stone || 0));
-
-  let lessWeight = Number(line.lessWeight || 0);
-  if (isWeightDeductSection && Number(line.lessPct || 0) > 0) {
-    lessWeight = Math.max(0, wStn - Number(line.mudLess || 0)) * (Number(line.lessPct || 0) / 100);
-  }
-
-  let touchLess = Number(line.touchLess || 0);
-  const wLess = Math.max(0, wStn - Number(line.mudLess || 0) - lessWeight);
-  if (isWeightDeductSection && Number(line.touchPct || 0) > 0 && Number(line.touchPct || 0) < 100) {
-    touchLess = wLess * (1 - Number(line.touchPct || 0) / 100);
-  }
-
-  const net = isWeightDeductSection 
-    ? Math.max(0, wLess - touchLess)
-    : wStn;
-
-  const rate = Number(line.rate || 0);
-  const metalValue = net * rate;
-  const makingChargeWeight = calculateMakingChargeWeight(net, line.va, sectionKey);
-  const manualMc = resolveMakingChargePair(line, net, rate, makingChargeWeight, sectionKey);
-  const makingCharge = manualMc.makingCharge;
-  const vaAmount = makingCharge;
-  const vaAfterDiscount = Math.max(0, vaAmount - (vaAmount * (Number(line.vaDiscountPct || 0) / 100)));
-  const rateLess = (sectionKey === "exchange" || sectionKey === "purchase") ? metalValue * (Number(line.rateLessPct || 0) / 100) : 0;
-  const stoneCharge = Number(line.stoneCharge || 0);
-  const beforeTax = Math.max(0, metalValue + makingCharge + stoneCharge - rateLess - Number(line.discount || 0));
-  const tax = sectionKey === "exchange" ? 0 : beforeTax * (Number(line.taxPct || 0) / 100);
-  const cessAmount = beforeTax * (Number(line.cessPct || 0) / 100);
-  const amount = Math.round(beforeTax + tax + cessAmount);
-  const computedAmount = amount || Number(fallbackAmount || 0);
-  return {
-    ...line,
-    lessWeight,
-    touchLess,
-    net,
-    metalValue,
-    makingChargeWeight,
-    mcPerGm: manualMc.mcPerGm,
-    vaAmount,
-    vaAfterDiscount,
-    makingCharge,
-    totalMc: makingCharge,
-    tax,
-    cessAmount,
-    amount: computedAmount,
-    itemTotal: computedAmount
-  };
-}
-
-function calculateMakingChargeWeight(netWeight, vaPercent, sectionKey = "sales") {
-  if (sectionKey === "exchange") return 0;
-  return Number(netWeight || 0) * (Number(vaPercent || 0) / 100);
-}
-
-function calculateMakingChargeAmount(makingChargeWeight, rate) {
-  return Number((Number(makingChargeWeight || 0) * Number(rate || 0)).toFixed(2));
-}
-
-function resolveMakingChargePair(line, netWeight, rate, makingChargeWeight, sectionKey = "sales") {
-  if (sectionKey === "exchange" || sectionKey === "purchase") return { mcPerGm: 0, makingCharge: 0 };
-  const net = Number(netWeight || 0);
-  if (["sales", "order", "return"].includes(sectionKey)) {
-    const makingCharge = calculateMakingChargeAmount(makingChargeWeight, rate);
-    return {
-      mcPerGm: net > 0 ? makingCharge / net : 0,
-      makingCharge
-    };
-  }
-  const editedField = line._editedField || "";
-  const enteredMcPerGm = Number(line.mcPerGm || 0);
-  const enteredTotalMc = Number(line.makingCharge || line.totalMc || 0);
-  if (editedField === "makingCharge" || editedField === "totalMc") {
-    return {
-      mcPerGm: net > 0 ? enteredTotalMc / net : enteredMcPerGm,
-      makingCharge: enteredTotalMc
-    };
-  }
-  if (enteredMcPerGm > 0) {
-    return {
-      mcPerGm: enteredMcPerGm,
-      makingCharge: net * enteredMcPerGm
-    };
-  }
-  if (enteredTotalMc > 0) {
-    return {
-      mcPerGm: net > 0 ? enteredTotalMc / net : 0,
-      makingCharge: enteredTotalMc
-    };
-  }
-  return {
-    mcPerGm: enteredMcPerGm,
-    makingCharge: calculateMakingChargeAmount(makingChargeWeight, rate)
-  };
-}
-
 
 function normalizeAdjustments(adjustments = {}) {
   return {

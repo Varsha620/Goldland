@@ -201,6 +201,7 @@ function returnRowScoped(line, index, scope) {
 function purchaseEntryRow(line) {
   return [
     selectCell("item", line.item || "", ["", "OG", "GLD", "DMD", "SLV"]),
+    ...(sharedWorkspace ? [editCell("barcode", escapeHtml(line.barcode || ""))] : []),
     editCell("itemName", line.itemName || ""),
     editCell("qty", numericValue(line.qty, 0), "decimal"),
     editCell("gross", numericValue(line.gross), "decimal"),
@@ -222,13 +223,14 @@ function purchaseEntryRow(line) {
 }
 
 function purchaseRow(line, index) {
-  return [deleteLineButton("exchange", line.id, "purchase"), index + 1, line.itemName, line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), line.taxPct, money(line.tax), money(line.amount || line.itemTotal)];
+  return [deleteLineButton("exchange", line.id, "purchase"), index + 1, ...(sharedWorkspace ? [escapeHtml(line.barcode)] : []), line.itemName, line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), line.taxPct, money(line.tax), money(line.amount || line.itemTotal)];
 }
 
 function purchaseReturnEntryRow(line) {
   return [
     selectCell("item", line.item || "", ["", "OG", "GLD", "DMD", "SLV"]),
     editCell("itemName", line.itemName || ""),
+    ...(sharedWorkspace ? [editCell("barcode", escapeHtml(line.barcode || ""))] : []),
     editCell("qty", numericValue(line.qty, 0), "decimal"),
     editCell("gross", numericValue(line.gross), "decimal"),
     editCell("stone", numericValue(line.stone), "decimal"),
@@ -241,12 +243,12 @@ function purchaseReturnEntryRow(line) {
     editCell("stoneCharge", moneyValue(line.stoneCharge), "decimal"),
     editCell("rate", moneyValue(line.rate), "decimal"),
     calcCell("amount", money(line.itemTotal || line.amount)),
-    "<span class=\"grid-output muted\">+</span>"
+    sharedWorkspace ? '<button class="grid-add-button" data-action="add-bill-item">+</button>' : '<span class="grid-output muted">+</span>'
   ];
 }
 
 function purchaseReturnRow(line, index) {
-  return [index + 1, deleteLineButton("exchange", line.id, "purchase"), line.item || "", line.itemName, line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), money(line.rate), money(line.amount || line.itemTotal)];
+  return [index + 1, deleteLineButton("exchange", line.id, "purchase"), sharedWorkspace ? escapeHtml(line.item || "") : line.item || "", sharedWorkspace ? escapeHtml(line.itemName) : line.itemName, ...(sharedWorkspace ? [escapeHtml(line.barcode)] : []), line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), money(line.rate), money(line.amount || line.itemTotal)];
 }
 
 function defaultDirectPurchaseLine() {
@@ -538,19 +540,13 @@ function salesOrderBill() {
 
 function purchaseRows() {
   const bill = purchaseBill();
-  const rows = bill?.sections?.exchange?.length ? bill.sections.exchange : [bill?.line].filter(Boolean);
+  const rows = sharedWorkspace ? bill?.sections?.exchange || [] :
+    bill?.sections?.exchange?.length ? bill.sections.exchange : [bill?.line].filter(Boolean);
   return rows.map((row) => normalizeBillLine({ ...row, item: row.item || "OG", itemName: row.itemName || "OLD GOLD", rateLessPct: row.rateLessPct || 0, taxPct: row.taxPct || 0 }, 0, bill, "purchase"));
 }
 
 function purchaseFinancials(rows, bill = purchaseBill()) {
- const billAmount = sumLines(rows);
- const addition = Number(bill?.addition || 0), discount = Number(bill?.discount || 0);
- const gstVat = rows.reduce((sum,row)=>sum+Number(row.tax||0),0);
- const cess = Number(bill?.cess || 0) + rows.reduce((sum,row)=>sum+Number(row.cessAmount||0),0);
- const tdsTcs = Number(bill?.tdsTcs || 0), roundOff = Number(bill?.roundOff || 0);
- const invoiceTotal = Math.max(0,billAmount+addition-discount+Number(bill?.cess||0)+tdsTcs)+roundOff;
- const payment = Number(bill?.cashPayment ?? invoiceTotal);
- return {billAmount,addition,discount,gstVat,cess,tdsTcs,invoiceTotal,roundOff,payment,accountBalance:invoiceTotal-payment};
+  return calculatePurchaseFinancials(rows, bill);
 }
 
 // Local Purchase rates are entered per cent (no legacy two-zero workaround).

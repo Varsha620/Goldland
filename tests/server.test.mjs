@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 test("local server serves only public application assets", { timeout: 10000 }, async () => {
   const child = spawn(process.execPath, ["--preserve-symlinks-main", fileURLToPath(new URL("../server.mjs", import.meta.url))], {
-    env: { ...process.env, PORT: "0" },
+    env: { ...process.env, PORT: "0", GOLDLAND_PILOT_DB: "" },
     stdio: ["ignore", "pipe", "inherit"]
   });
   const exited = once(child, "exit");
@@ -20,6 +20,8 @@ test("local server serves only public application assets", { timeout: 10000 }, a
       ["/", "text/html"],
       ["/index.html", "text/html"],
       ["/src/app.js?version=1", "text/javascript"],
+      ["/src/shared/invoice-calculations.js", "text/javascript"],
+      ["/src/shared/invoice-copy.js", "text/javascript"],
       ["/src/styles.css", "text/css"],
       ["/src/barcode.css", "text/css"]
     ]) {
@@ -31,7 +33,10 @@ test("local server serves only public application assets", { timeout: 10000 }, a
       assert.equal(response.headers.get("cache-control"), "no-store");
       assert.ok((await response.text()).length > 0);
     }
-    for (const path of ["/goldland.db", "/.git/config", "/server.out.log", "/src/schema.sql", "/README.md", "/src/sections/core/storage.js", "/scripts/app-source.mjs"]) {
+    for (const path of ["/goldland.db", "/.git/config", "/server.out.log", "/src/schema.sql", "/README.md", "/src/sections/core/storage.js", "/scripts/app-source.mjs", "/pilot/sign-in.js", "/pilot/sales.js", "/pilot/stock.js", "/pilot/pilot.css", "/api/staff/session", "/api/pilot/sales/invoice-1", "/api/pilot/stock-intakes/stock-1"]) {
+      assert.equal((await fetch(origin + path)).status, 404, path);
+    }
+    for (const path of ["/pilot/workspace", "/api/pilot/masters", "/api/pilot/stock-register"]) {
       assert.equal((await fetch(origin + path)).status, 404, path);
     }
     const head = await fetch(origin + "/", { method: "HEAD" });

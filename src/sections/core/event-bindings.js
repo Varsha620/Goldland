@@ -1,4 +1,23 @@
 function bindEvents() {
+  if (sharedWorkspace) {
+    const documentKind = sharedStockDocumentKind();
+    if (documentKind) setupSharedStockDocumentFields(documentKind);
+    if ((active === "Sales" && (currentSalesRecord()?.saved || sharedSalePending)) ||
+        (active === "Purchase" && !documentKind && (sharedPurchaseDraft?.saved || sharedPurchasePending))) {
+      document.querySelectorAll(".classic-billing-shell input, .classic-billing-shell select, .classic-billing-shell textarea").forEach((control) => {
+        control.disabled = true;
+      });
+    }
+    const lookup = document.querySelector("[data-shared-barcode]");
+    const find = () => {
+      sharedBarcodeQuery = lookup.value;
+      refreshSharedWorkspace("Stock");
+    };
+    lookup?.addEventListener("change", find);
+    lookup?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); find(); }
+    });
+  }
   setupWeightEntryFormatting();
   bindDraggableSalesDatePopup();
   document.querySelector(".content")?.addEventListener("submit", (event) => {
@@ -35,8 +54,8 @@ function bindEvents() {
   document.querySelectorAll("[data-barcode-verification-option]").forEach((input) => input.addEventListener("change", () => { barcodeVerification[input.dataset.barcodeVerificationOption] = input.checked; render(); }));
   document.querySelector("[data-barcode-verification-location]")?.addEventListener("change", (event) => { barcodeVerification.location = event.currentTarget.value; });
   document.querySelector("[data-barcode-verification-weight]")?.addEventListener("input", (event) => { barcodeVerification.tagWeight = Number(event.currentTarget.value || 0); });
-  document.querySelector("[data-barcode-verification-scan]")?.addEventListener("input", (event) => { barcodeVerification.scan = event.currentTarget.value; });
-  document.querySelector("[data-barcode-verification-scan]")?.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); barcodeVerificationAttach(); } });
+  document.querySelector("[data-barcode-verification-input]")?.addEventListener("input", (event) => { barcodeVerification.input = event.currentTarget.value; });
+  document.querySelector("[data-barcode-verification-input]")?.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); barcodeVerificationAttach(); } });
   document.querySelectorAll("[data-barcode-verification-command]").forEach((button) => button.addEventListener("click", () => handleBarcodeVerificationCommand(button.dataset.barcodeVerificationCommand)));
   document.getElementById("loginForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -609,6 +628,7 @@ function bindEvents() {
 
   document.querySelectorAll("[data-billing-view]").forEach((button) => {
     button.addEventListener("click", () => {
+      if (sharedWorkspace && button.dataset.billingView !== "Sales") return;
       billingView = button.dataset.billingView;
       render();
     });
@@ -625,6 +645,7 @@ function bindEvents() {
     button.addEventListener("click", () => handleAction(button.dataset.action, button));
   });
 
+  document.querySelectorAll(".management-panel .master-search input").forEach(bindMasterSearch);
   document.querySelectorAll("[data-master-kind]").forEach((target) => {
     target.addEventListener("dblclick", () => {
       selectManagementRecord(target.dataset.masterKind, target.dataset.masterId, target.dataset.masterGroup);
@@ -686,7 +707,13 @@ function bindEvents() {
   document.querySelectorAll("[data-bill-report-filter]").forEach((field) => field.addEventListener("change", () => { billReportFilters = { ...billReportFilters, [field.dataset.billReportFilter]: field.value }; render(); }));
 
   document.querySelectorAll(".inline-master-form").forEach((form) => {
-    form.addEventListener("submit", formHandlers[form.dataset.form]);
+    form.addEventListener("submit", (event) => {
+      if (sharedWorkspace && (sharedBusy || !sharedMasterSnapshot)) {
+        event.preventDefault();
+        return;
+      }
+      formHandlers[form.dataset.form](event);
+    });
   });
 
   document.querySelectorAll("[data-card-transactions]").forEach((target) => {
@@ -735,6 +762,16 @@ function bindEvents() {
   applyPendingDiamondHandoff();
 
   document.onkeydown = (event) => {
+    if (sharedWorkspace && sharedScreenConnected() && active === "Sales" && event.key === "F9") {
+      event.preventDefault();
+      saveSharedSale();
+      return;
+    }
+    if (sharedWorkspace && sharedScreenConnected() && active === "Purchase" && event.key === "F9") {
+      event.preventDefault();
+      handleAction("save-current-bill");
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       document.getElementById("search")?.focus();

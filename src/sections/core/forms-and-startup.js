@@ -1,3 +1,18 @@
+function masterSaveIndex(records, recordId, identity, getIdentity) {
+  const normalize = (value) => String(value ?? "").trim().toUpperCase();
+  const existing = recordId ? records.findIndex((record) => String(getIdentity(record)[0]) === recordId) : -1;
+  if (recordId && existing < 0) {
+    toast("This record no longer exists. Reopen the master list.");
+    return null;
+  }
+  const keys = getIdentity(identity).map(normalize).filter(Boolean);
+  if (records.some((record, index) => index !== existing && getIdentity(record).some((value) => keys.includes(normalize(value))))) {
+    toast("This ID is already used by another record.");
+    return null;
+  }
+  return existing;
+}
+
 const formHandlers = {
   noop(event) {
     event.preventDefault();
@@ -181,6 +196,33 @@ const formHandlers = {
     state.audit.unshift(audit(`Added stock item ${form.get("item")}`));
     saveAndClose("Stock item saved.");
   },
+  async openSharedStockDocument(event) {
+    event.preventDefault();
+    if (sharedBusy) return;
+    const id = new FormData(event.currentTarget).get("documentId");
+    const kind = sharedStockDocumentKind();
+    if (!kind || !id) return;
+    sharedBusy = true;
+    try {
+      const result = await sharedRequest(`/api/pilot/stock-documents/${kind}/${encodeURIComponent(id)}`);
+      showSharedStockDocument(result.document);
+      closeModal();
+    } catch (error) {
+      sharedStatus = error.message;
+      closeModal();
+    } finally {
+      sharedBusy = false;
+      render();
+    }
+  },
+  sharedStockDocumentReversal(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    const kind = sharedStockDocumentKind();
+    if (!kind || !reason) return;
+    closeModal();
+    return sharedStockDocumentAction(kind, kind === "purchase-return" ? "void-bill" : "delete-stock-adjustment", reason);
+  },
   itemMaster(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -220,7 +262,8 @@ const formHandlers = {
       reservedItem: form.get("reservedItem") === "on",
       hideInStockReports: form.get("hideInStockReports") === "on"
     });
-    const existingIndex = state.itemMasters.findIndex((master) => master.itemId === recordId || master.itemId === item.itemId);
+    const existingIndex = masterSaveIndex(state.itemMasters, recordId, item, (master) => [master.itemId]);
+    if (existingIndex === null) return;
     if (existingIndex >= 0) {
       state.itemMasters[existingIndex] = item;
       state.audit.unshift(audit(`Updated item master ${item.itemId} - ${item.itemName}`));
@@ -229,7 +272,7 @@ const formHandlers = {
       state.audit.unshift(audit(`Created item master ${item.itemId} - ${item.itemName}`));
     }
     managementSelection.itemMaster = item.itemId;
-    saveAndClose(existingIndex >= 0 ? "Item master updated." : "Item master saved.");
+    return saveAndClose(existingIndex >= 0 ? "Item master updated." : "Item master saved.");
   },
   quickCustomer(event) {
     event.preventDefault();
@@ -298,7 +341,8 @@ const formHandlers = {
       convTouch: form.get("convTouch"),
       wastage: form.get("wastage")
     });
-    const existingIndex = state.parties.findIndex((item) => item.id === recordId || item.customerCode === recordId || item.customerCode === party.customerCode);
+    const existingIndex = masterSaveIndex(state.parties, recordId, party, (item) => [item.id, item.customerCode]);
+    if (existingIndex === null) return;
     if (existingIndex >= 0) {
       state.parties[existingIndex] = normalizeParty({ ...state.parties[existingIndex], ...party, id: state.parties[existingIndex].id });
       state.audit.unshift(audit(`Updated ${form.get("type")} ${form.get("name")}`));
@@ -308,7 +352,7 @@ const formHandlers = {
       state.audit.unshift(audit(`Added ${form.get("type")} ${form.get("name")}`));
       managementSelection.parties[form.get("type")] = party.id;
     }
-    saveAndClose(existingIndex >= 0 ? "Master record updated." : "Party saved.");
+    return saveAndClose(existingIndex >= 0 ? "Master record updated." : "Party saved.");
   },
   staff(event) {
     event.preventDefault();
@@ -340,7 +384,8 @@ const formHandlers = {
       handled: 0,
       sales: 0
     });
-    const existingIndex = state.staffs.findIndex((item) => item.staffId === recordId || item.employeeId === recordId || item.staffId === staff.staffId);
+    const existingIndex = masterSaveIndex(state.staffs, recordId, staff, (item) => [item.staffId, item.employeeId]);
+    if (existingIndex === null) return;
     if (existingIndex >= 0) {
       state.staffs[existingIndex] = normalizeStaff({ ...state.staffs[existingIndex], ...staff, handled: state.staffs[existingIndex].handled, sales: state.staffs[existingIndex].sales });
       state.audit.unshift(audit(`Updated employee ${form.get("name")}`));
@@ -349,7 +394,7 @@ const formHandlers = {
       state.audit.unshift(audit(`Added employee ${form.get("name")}`));
     }
     managementSelection.employee = staff.staffId;
-    saveAndClose(existingIndex >= 0 ? "Employee updated." : "Employee saved.");
+    return saveAndClose(existingIndex >= 0 ? "Employee updated." : "Employee saved.");
   },
   work(event) {
     event.preventDefault();
@@ -425,7 +470,8 @@ const formHandlers = {
       mobile: form.get("mobile"),
       adminOnly: form.get("adminOnly") === "Yes"
     });
-    const existingIndex = state.accountMasters.findIndex((item) => item.accountId === recordId || item.accountId === account.accountId);
+    const existingIndex = masterSaveIndex(state.accountMasters, recordId, account, (item) => [item.accountId]);
+    if (existingIndex === null) return;
     if (existingIndex >= 0) {
       state.accountMasters[existingIndex] = account;
       state.audit.unshift(audit(`Updated account master ${form.get("accountName")}`));
@@ -434,7 +480,7 @@ const formHandlers = {
       state.audit.unshift(audit(`Created account master ${form.get("accountName")}`));
     }
     managementSelection.accountMaster = account.accountId;
-    saveAndClose(existingIndex >= 0 ? "Account master updated." : "Account master saved.");
+    return saveAndClose(existingIndex >= 0 ? "Account master updated." : "Account master saved.");
   },
   itemCategory(event) {
     event.preventDefault();
@@ -443,7 +489,8 @@ const formHandlers = {
     const recordId = form.get("recordId");
     const record = normalizeCategoryForm(key, form);
     const list = state.itemCategories[key] || [];
-    const existingIndex = list.findIndex((item) => item.id === recordId || item.id === record.id);
+    const existingIndex = masterSaveIndex(list, recordId, record, (item) => [item.id]);
+    if (existingIndex === null) return;
     if (existingIndex >= 0) {
       list[existingIndex] = record;
       state.audit.unshift(audit(`Updated ${categoryTitle(key)} ${record.id}`));
@@ -453,7 +500,7 @@ const formHandlers = {
     }
     state.itemCategories[key] = list;
     managementSelection.categories[key] = record.id;
-    saveAndClose(existingIndex >= 0 ? "Category record updated." : "Category record saved.");
+    return saveAndClose(existingIndex >= 0 ? "Category record updated." : "Category record saved.");
   },
   miscellaneous(event) {
     event.preventDefault();
@@ -462,7 +509,8 @@ const formHandlers = {
     const recordId = form.get("recordId");
     const record = normalizeMiscForm(key, form);
     const list = state.miscellaneous[key] || [];
-    const existingIndex = list.findIndex((item) => miscRecordId(item) === recordId || miscRecordId(item) === miscRecordId(record));
+    const existingIndex = masterSaveIndex(list, recordId, record, (item) => [miscRecordId(item)]);
+    if (existingIndex === null) return;
     if (existingIndex >= 0) {
       list[existingIndex] = record;
       state.audit.unshift(audit(`Updated ${miscellaneousTitle(key)} ${miscRecordId(record)}`));
@@ -472,7 +520,7 @@ const formHandlers = {
     }
     state.miscellaneous[key] = list;
     managementSelection.miscellaneous[key] = miscRecordId(record);
-    saveAndClose(existingIndex >= 0 ? "Miscellaneous record updated." : "Miscellaneous record saved.");
+    return saveAndClose(existingIndex >= 0 ? "Miscellaneous record updated." : "Miscellaneous record saved.");
   }
 };
 
@@ -532,6 +580,7 @@ function normalizeCategoryForm(key, form) {
 }
 
 function saveAndClose(message) {
+  if (sharedWorkspace && active === "Management") return commitSharedMasters(message);
   saveState();
   closeModal();
   render();
@@ -567,5 +616,6 @@ function icon(name) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name]}" /></svg>`;
 }
 
-render();
+const sharedWorkspaceReady = sharedWorkspace ? startSharedWorkspace() : null;
+if (!sharedWorkspace) render();
 

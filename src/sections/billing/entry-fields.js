@@ -160,7 +160,7 @@ function purchaseInvoiceHeader(bill) {
   return `
     <div class="transaction-entry-header purchase-invoice-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input value="${entryNo}" /><input value="${bill?.refNo || ""}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input value="${entryNo}" /><input data-shared-purchase-reference value="${escapeHtml(bill?.refNo || "")}" /></span></label>
         <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" value="${dateValue}" title="${displayDate}" /><input value="${bill?.time || new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}" readonly /></span></label>
         <label class="classic-field split-field"><span>Mode, Type</span><span class="field-pair"><select data-header-field="paymentMode"><option ${mode === "Cash" ? "selected" : ""}>Cash</option><option ${mode === "Credit" ? "selected" : ""}>Credit</option></select><select data-header-field="itemCategory"><option ${type === "B2C" ? "selected" : ""}>B2C</option><option ${type === "B2B" ? "selected" : ""}>B2B</option></select></span></label>
         <label class="classic-field"><span>Prepared By</span>${staffDropdownCell("staffName", bill?.staffName || bill?.preparedBy || "")}</label>
@@ -186,14 +186,14 @@ function purchaseReturnHeader(bill) {
   return `
     <div class="transaction-entry-header purchase-return-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input value="${entryNo}" /><input value="${bill?.returnRefNo || ""}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" value="${dateValue}" title="${displayDate}" /><input value="${bill?.time || new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}" readonly /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input value="${escapeHtml(entryNo)}" ${sharedWorkspace ? "readonly" : ""} /><input value="${escapeHtml(bill?.returnRefNo || "")}" ${sharedWorkspace ? 'data-shared-return-field="returnRefNo"' : ""} /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" value="${dateValue}" title="${escapeHtml(displayDate)}" ${sharedWorkspace ? 'data-shared-return-field="date"' : ""} /><input value="${bill?.time || new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}" readonly /></span></label>
         <label class="classic-field split-field"><span>Mode, Location</span><span class="field-pair"><select data-header-field="paymentMode"><option ${mode === "Cash" ? "selected" : ""}>Cash</option><option ${mode === "Credit" ? "selected" : ""}>Credit</option></select><select data-header-field="location">${locationOptions.map((option) => `<option ${option === location ? "selected" : ""}>${option}</option>`).join("")}</select></span></label>
       </div>
       <div class="classic-fields right">
-        ${partyIdLookupField("Party ID", bill, bill?.customerId || bill?.partyId || "")}
-        ${customerLookupField("Party Name", "customer", bill?.partyName || bill?.customer || "")}
-        ${customerLookupField("Address", "address", bill?.address || "")}
+        ${partyIdLookupField("Party ID", bill, escapeHtml(bill?.customerId || bill?.partyId || ""))}
+        ${customerLookupField("Party Name", "customer", escapeHtml(bill?.partyName || bill?.customer || ""))}
+        ${customerLookupField("Address", "address", escapeHtml(bill?.address || ""))}
         <label class="classic-field"><span>Prepared By</span>${staffDropdownCell("preparedBy", bill?.preparedBy || bill?.staffName || "")}</label>
       </div>
     </div>
@@ -607,19 +607,19 @@ function returnColumns() {
 }
 
 function purchaseEntryColumns() {
-  return ["ID", "Item", "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Wght", "Stn Charge", "RateLess%", "Rate", "Tax%", "Tax Amt", "Item Total", "Add"];
+  return ["ID", ...(sharedWorkspace ? ["Barcode"] : []), "Item", "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Wght", "Stn Charge", "RateLess%", "Rate", "Tax%", "Tax Amt", "Item Total", "Add"];
 }
 
 function purchaseColumns() {
-  return ["X", "#", "Item Name", "Qty", "Gross Wght", "Stone Wght", "Mud Less", "Less %", "Wght Less", "Touch %", "Touch Less", "Net Wght", "Stone Chge", "Rate%", "Rate", "Tax%", "TaxAmt", "Amount"];
+  return ["X", "#", ...(sharedWorkspace ? ["Barcode"] : []), "Item Name", "Qty", "Gross Wght", "Stone Wght", "Mud Less", "Less %", "Wght Less", "Touch %", "Touch Less", "Net Wght", "Stone Chge", "Rate%", "Rate", "Tax%", "TaxAmt", "Amount"];
 }
 
 function purchaseReturnEntryColumns() {
-  return ["Item ID", "Item", "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Weight", "Stn Charge", "Rate", "Total", "Add"];
+  return ["Item ID", "Item", ...(sharedWorkspace ? ["Barcode"] : []), "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Weight", "Stn Charge", "Rate", "Total", "Add"];
 }
 
 function purchaseReturnColumns() {
-  return ["Sl", "X", "ItemID", "Item Name", "Nos", "Gross Weight", "Stone Weight", "Mud Less", "Less %", "Weight Less", "Touch %", "Touch Less", "Net Weight", "Stone Charge", "Rate", "Amount"];
+  return ["Sl", "X", "ItemID", "Item Name", ...(sharedWorkspace ? ["Barcode"] : []), "Nos", "Gross Weight", "Stone Weight", "Mud Less", "Less %", "Weight Less", "Touch %", "Touch Less", "Net Weight", "Stone Charge", "Rate", "Amount"];
 }
 
 function directPurchaseEntryColumns() {

@@ -326,6 +326,7 @@ function billing() {
         <button class="toolbar-button help-button" data-action="help">Help</button>
       </div>
       ${classicBillHeader(latestBill)}
+      ${sharedWorkspace && latestBill?.sharedReversal ? '<p role="status">Reversed invoice</p>' : ""}
       <div class="classic-tabs">
         ${["Sales", "Exchange", "Return"].map((item) => `<button class="bill-tab ${billingView === item ? "active" : ""}" data-billing-view="${item}">${item} ${item === "Sales" ? "(F4)" : item === "Exchange" ? "(F7)" : "(F6)"}</button>`).join("")}
       </div>
@@ -480,6 +481,7 @@ function purchaseEntry() {
   return `
     <section class="classic-billing-shell clean-entry-shell panel purchase-entry-shell">
       <div class="entry-actions body-toolbar">
+        ${sharedWorkspace ? toolbarButton("New", "new-shared-purchase") : ""}
         ${toolbarButton("Refresh", "refresh")}
         ${toolbarButton("Save F9", "save-current-bill")}
         ${toolbarButton("Delete Row", "void-bill")}
@@ -509,7 +511,7 @@ function purchaseReturn() {
       <div class="entry-actions body-toolbar">
         ${toolbarButton("Save F9", "save-current-bill")}
         ${toolbarButton("Refresh", "refresh")}
-        ${toolbarButton("Delete Row", "void-bill")}
+        ${toolbarButton("Delete Row", sharedWorkspace ? "shared-remove-return-row" : "void-bill")}
         ${toolbarButton("Edit", "edit-current-bill")}
         ${toolbarButton("Previous", "previous-bill")}
         ${toolbarButton("Next", "next-bill")}
@@ -693,35 +695,6 @@ function billingSections(bill) {
       note: "Sales return items and refund or adjustment value."
     }
   };
-}
-
-function billFinancials(bill) {
-  if (!bill) return { salesTotal: 0, exchangeTotal: 0, returnTotal: 0, discountTotal: 0, taxTotal: 0, totalAdjustments: 0, invoiceTotal: 0, cashReceived: 0, balance: 0, refundAmount: 0, paymentLabel: "No cash payment needed" };
-  const salesTotal = sumLines(bill.sections.sales);
-  const exchangeTotal = sumLines(bill.sections.exchange);
-  const returnTotal = sumLines(bill.sections.return);
-  const salesOrder = Number(bill.adjustments?.salesOrder || 0);
-  const coupon = Number(bill.adjustments?.coupon || 0);
-  const flatDiscount = Number(bill.totals?.flatDiscount || bill.discount || 0);
-  const addition = Number(bill.totals?.addition || 0);
-  const dmdAmount = Number(bill.totals?.dmdAmount || 0);
-  const kfcGstAmount = Number(bill.totals?.kfcGstAmount || 0);
-  const rateDifference = Number(bill.totals?.rateDifference || 0);
-  const paymentBreakup = normalizePaymentBreakup(bill.paymentBreakup);
-  const paymentTotal = paymentBreakup.cash + paymentBreakup.gpay + paymentBreakup.card + paymentBreakup.bank + paymentBreakup.other;
-  const cashReceived = paymentTotal > 0 ? paymentTotal : Number(bill.totals?.cashReceived || bill.paid || 0);
-  const discountTotal = flatDiscount + coupon;
-  const totalAdjustments = exchangeTotal + returnTotal + salesOrder + discountTotal;
-  const taxTotal = ["sales", "return", "exchange"].reduce((sum, section) => {
-    return sum + (bill.sections?.[section] || []).reduce((inner, line) => line.inactive ? inner : inner + Number(line.tax || 0), 0);
-  }, 0);
-  const invoiceTotal = salesTotal - exchangeTotal - returnTotal - salesOrder - discountTotal + addition + dmdAmount + kfcGstAmount + rateDifference;
-  const ledgerAndRoundOff = Number(bill.totals?.ledgerBalance || 0) + Number(bill.totals?.billAmountRoundOff || 0);
-  const netDue = invoiceTotal - cashReceived + ledgerAndRoundOff;
-  const balance = Math.abs(netDue);
-  const refundAmount = netDue < 0 ? Math.abs(netDue) : 0;
-  const paymentLabel = netDue > 0 ? "Cash to be received from customer" : netDue < 0 ? "Cash to be paid/refunded to customer" : "No cash payment needed";
-  return { salesTotal, exchangeTotal, returnTotal, discountTotal, taxTotal, totalAdjustments, invoiceTotal, cashReceived, balance, refundAmount, paymentLabel };
 }
 
 function applyBillFinancials(bill) {

@@ -1,9 +1,11 @@
-import { readAppSource } from "../scripts/app-source.mjs";
+import { readAppSections } from "../scripts/app-source.mjs";
+import * as invoiceCalculations from "../src/shared/invoice-calculations.js";
+import { renderInvoiceCopy } from "../src/shared/invoice-copy.js";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 
-const appSource = await readAppSource();
+const appSource = await readAppSections();
 const storage = new Map();
 const storageApi = {
   getItem(key) {
@@ -36,6 +38,8 @@ const documentStub = {
 };
 
 const context = vm.createContext({
+  ...invoiceCalculations,
+  renderInvoiceCopy,
   console,
   crypto: webcrypto,
   structuredClone,
@@ -1782,7 +1786,7 @@ const utilitiesCheck = vm.runInContext(`(() => {
   state.itemTransfers = []; state.stock = [];
   barcodeCheckingQuery = "B002753"; utilityView = "Barcode Checking";
   const movements = barcodeMovementData("B002753"), checking = barcodeCheckingScreen();
-  utilityView = "Barcode Verification"; barcodeVerification = { scan: "", location: "Shop", tagWeight: 0, autoVerify: false, appendScans: false, appendExpected: false, scanned: [], expected: [], verified: [] };
+  utilityView = "Barcode Verification"; barcodeVerification = { input: "", location: "Shop", tagWeight: 0, autoVerify: false, appendBarcodes: false, appendExpected: false, entered: [], expected: [], verified: [] };
   const verification = barcodeVerificationScreen();
   state.utilities = { dayLock: { locked: true, from: "01/08/2035", to: "07/08/2035", user: "OWNER", lockedAt: "" } };
   const locked = isTransactionDateLocked("06/08/2035"), open = isTransactionDateLocked("08/08/2035");
@@ -2041,18 +2045,18 @@ const barcodeMenuRegression=vm.runInContext(`(() => {
  const before=JSON.stringify(barcodeEntryDraft);selectedBarcodeListItem='R';barcodeListCategory='';barcodeListViewAll=false;barcodeListFilter.value='MENU-R123';
  const rows=barcodeListRows();if(rows.length!==1||rows[0].pmcPerGrm!==3||rows[0].purchaseMC!==12)throw Error('List lookup or purchase-charge mapping failed');
  const list=barcodeListScreen();for(const label of ['View All Barcode','Refresh Data','DmdPuRate','dmdsellrate1','ClrStnRate'])if(!list.includes(label))throw Error('List screenshot field missing: '+label);
- barcodeMultipleRows=[];barcodeMultipleScan='MENU-R123';barcodeMultipleQty=3;barcodeMultipleAdd();
+ barcodeMultipleRows=[];barcodeMultipleInput='MENU-R123';barcodeMultipleQty=3;barcodeMultipleAdd();
  if(barcodeMultipleRows[0].printCopies!==3)throw Error('Queue did not use requested print quantity');
- barcodeMultipleScan='MENU-R123';barcodeMultipleQty=2;barcodeMultipleAdd();if(barcodeMultipleRows[0].printCopies!==5)throw Error('Repeated scan did not accumulate copies');
+ barcodeMultipleInput='MENU-R123';barcodeMultipleQty=2;barcodeMultipleAdd();if(barcodeMultipleRows[0].printCopies!==5)throw Error('Repeated typed barcode did not accumulate copies');
  let printCount=0,markup='';window.print=()=>printCount++;document.body.insertAdjacentHTML=(position,html)=>markup=html;
  barcodeMultiplePrint();if(printCount!==1||(markup.match(/<article/g)||[]).length!==5)throw Error('Barcode Print must start printing directly with requested copies');
- barcodeItemEditScan='MENU-R123';barcodeItemEditShow();barcodeItemEditDraft.gross=6;barcodeItemEditUpdate();
+ barcodeItemEditInput='MENU-R123';barcodeItemEditShow();barcodeItemEditDraft.gross=6;barcodeItemEditUpdate();
  if(state.barcodeEntries[0].lines[0].net!==5||barcodeListRows()[0].net!==5)throw Error('Barcode edit did not persist to entry/list');
  if(!barcodeStandaloneEditScreen().includes('data-bi-action="update"'))throw Error('Barcode menu edit screen missing Update');
  if(JSON.stringify(barcodeEntryDraft)!==before)throw Error('Menu screens changed the Barcode Entry draft');
- barcodeMultipleScan='DOES-NOT-EXIST';let failed=false;try{barcodeMultipleAdd();}catch{failed=true;}if(!failed)throw Error('Unknown barcode accepted');
+ barcodeMultipleInput='DOES-NOT-EXIST';let failed=false;try{barcodeMultipleAdd();}catch{failed=true;}if(!failed)throw Error('Unknown barcode accepted');
  return true;
- }finally{state.barcodeEntries=old.entries;state.stock=old.stock;state.audit=old.audit;state.barcodeOverrides=old.overrides;window.print=old.print;document.body.insertAdjacentHTML=old.insert;barcodeMultipleRows=[];barcodeMultipleScan='';barcodeItemEditDraft=null;barcodeItemEditSource=null;barcodeItemEditScan='';barcodeListFilter.value='';saveState();}
+ }finally{state.barcodeEntries=old.entries;state.stock=old.stock;state.audit=old.audit;state.barcodeOverrides=old.overrides;window.print=old.print;document.body.insertAdjacentHTML=old.insert;barcodeMultipleRows=[];barcodeMultipleInput='';barcodeItemEditDraft=null;barcodeItemEditSource=null;barcodeItemEditInput='';barcodeListFilter.value='';saveState();}
 })()`,context);
 assert(barcodeMenuRegression);console.log('Barcode menu list, direct printing, edit persistence and entry isolation tests passed.');
 const barcodeReportsRegression=vm.runInContext(`(() => {
@@ -2417,14 +2421,15 @@ const operationalBalanceSafety=vm.runInContext(`(()=>{
  }finally{state=original;}
 })()`,context);assert(operationalBalanceSafety);console.log('Stone-only corrections preserve Opening + Additions - Deductions = Closing; opening stock cannot overwrite posted balances.');
 const barcodeEditBalanceAudit=vm.runInContext(`(()=>{
- const saved={state,barcodeEntryDraft,barcodeEntryLine,barcodeItemEditDraft,barcodeItemEditSource,barcodeItemEditScan};
+ const saved={state,barcodeEntryDraft,barcodeEntryLine,barcodeItemEditDraft,barcodeItemEditSource,barcodeItemEditInput};
  try{
  state={...structuredClone(state),stock:[],barcodeEntries:[],bills:[],operationalPostings:{},audit:[]};
  barcodeEntryDraft=newBarcodeEntry();barcodeEntryLine={itemId:'R',itemName:'RING',barcode:'EDIT-BALANCE',qty:1,gross:5,stone:1,mcGram:10,pmcGram:5};barcodeEntryAddLine();barcodeEntrySave();
- barcodeItemEditScan='EDIT-BALANCE';barcodeItemEditShow();barcodeItemEditDraft.gross=6;barcodeItemEditUpdate();
- const row=findStockByBarcode('EDIT-BALANCE');if(row.net!==5||row.addition!==5||row.opening!==0||row.deduction!==0||row.mc!==50||row.pmc!==25||row.opening+row.addition-row.deduction!==row.closing)throw Error('Barcode edit retained stale making charges or broke the stock equation');
+ barcodeItemEditInput='EDIT-BALANCE';barcodeItemEditShow();barcodeItemEditDraft.gross=6;barcodeItemEditUpdate();
+ const row=findStockByBarcode('  edit-balance  ');if(row.net!==5||row.addition!==5||row.opening!==0||row.deduction!==0||row.mc!==50||row.pmc!==25||row.opening+row.addition-row.deduction!==row.closing)throw Error('Barcode edit retained stale making charges or broke the stock equation');
+ const autoFill=saleDetailsFromStock(row);if(autoFill.gross!==6||autoFill.stone!==1||autoFill.net!==5)throw Error('Typed sale lookup did not use the saved stock correction');
  return true;
- }finally{state=saved.state;barcodeEntryDraft=saved.barcodeEntryDraft;barcodeEntryLine=saved.barcodeEntryLine;barcodeItemEditDraft=saved.barcodeItemEditDraft;barcodeItemEditSource=saved.barcodeItemEditSource;barcodeItemEditScan=saved.barcodeItemEditScan;saveState();}
+ }finally{state=saved.state;barcodeEntryDraft=saved.barcodeEntryDraft;barcodeEntryLine=saved.barcodeEntryLine;barcodeItemEditDraft=saved.barcodeItemEditDraft;barcodeItemEditSource=saved.barcodeItemEditSource;barcodeItemEditInput=saved.barcodeItemEditInput;saveState();}
 })()`,context);assert(barcodeEditBalanceAudit);console.log('Barcode weight edits recalculate per-gram making charges and preserve stock balance.');
 
 // Reference Local Purchase: .500g at 9280, .010 diamond at 800/cent.
@@ -2455,3 +2460,207 @@ const weightFormattingCheck=vm.runInContext(`(() => {
 })()`,context);
 for(const value of Object.values(weightFormattingCheck))assert.equal(value,'1.0000');
 console.log('Shared four-decimal weight entry formatting and non-weight exclusions passed.');
+
+const originalFormData = context.FormData;
+context.FormData = class {
+  constructor(values) { this.values = values; }
+  get(key) { return this.values[key] ?? null; }
+};
+try {
+  const checkedMasters = vm.runInContext(`(() => {
+    const saved = { state, active, managementView, itemCategoryView, miscellaneousView, managementSelection, confirm: window.confirm };
+    const stored = localStorage.getItem("goldland-state");
+    const submit = (handler, values) => formHandlers[handler]({ preventDefault() {}, currentTarget: values });
+    const cases = [
+      ...["Customer", "Supplier", "Smith", "Refiner"].map((type) => ({
+        view: { Customer: "Customers", Supplier: "Suppliers", Smith: "Smiths", Refiner: "Refiners" }[type],
+        handler: "party", key: "customerCode", label: "name",
+        values: { type, customerCode: "AUDIT-" + type.toUpperCase() },
+        records: () => state.parties, find: (row, id) => row.customerCode === id,
+        remove: (id) => deleteManagementRecord("party", id)
+      })),
+      { view: "Employees", handler: "staff", key: "staffId", label: "name",
+        values: { staffId: "AUDIT-EMP", employeeId: "AUDIT-EMP" },
+        records: () => state.staffs, find: (row, id) => row.staffId === id, remove: (id) => deleteManagementRecord("employee", id) },
+      { view: "Item Category", handler: "itemCategory", key: "id", label: "name",
+        values: { key: "products", id: "AUDIT-CATEGORY" },
+        records: () => state.itemCategories.products, find: (row, id) => row.id === id, remove: (id) => deleteCategoryRecord("products", id) },
+      { view: "Miscellaneous", handler: "miscellaneous", key: "id", label: "name",
+        values: { key: "areas", id: "AUDIT-AREA" },
+        records: () => state.miscellaneous.areas, find: (row, id) => row.id === id, remove: (id) => deleteMiscRecord("areas", id) },
+      { view: "Item Creation", handler: "itemMaster", key: "itemId", label: "itemName",
+        values: { itemId: "AUDIT-ITEM" },
+        records: () => state.itemMasters, find: (row, id) => row.itemId === id, remove: (id) => deleteManagementRecord("itemMaster", id) },
+      { view: "Account Creation", handler: "accountMaster", key: "accountId", label: "accountName",
+        values: { accountId: "AUDIT-ACCOUNT" },
+        records: () => state.accountMasters, find: (row, id) => row.accountId === id, remove: (id) => deleteManagementRecord("accountMaster", id) }
+    ];
+    const check = (condition, message) => { if (!condition) throw new Error(message); };
+    try {
+      state = structuredClone(state);
+      managementSelection = structuredClone(managementSelection);
+      active = "Management";
+      itemCategoryView = "Product";
+      miscellaneousView = "Area";
+      for (const fixture of cases) {
+        const { view, handler, key, label, values, records, find, remove } = fixture;
+        managementView = view;
+        const id = values[key];
+        const created = "Audit sample " + view;
+        const updated = "Updated sample " + view;
+        const lookup = () => records().find((record) => find(record, id));
+        check(!lookup(), view + ": fixture ID already exists");
+        submit(handler, { ...values, [label]: created });
+        check(lookup()?.[label] === created && route().includes(created), view + ": create or render failed");
+        state = loadState();
+        check(lookup()?.[label] === created, view + ": creation failed to reload");
+        const recordCount = records().length;
+        submit(handler, { ...values, [key]: id.toLowerCase(), [label]: "Duplicate overwrite" });
+        check(lookup()?.[label] === created && records().length === recordCount,
+          view + ": duplicate ID created a second record or overwrote the saved record");
+        submit(handler, { ...values, recordId: id, [label]: updated });
+        state = loadState();
+        check(lookup()?.[label] === updated && route().includes(updated), view + ": edit failed to reload");
+
+        const rows = [
+          { cells: [{ textContent: id }, { textContent: updated }] },
+          { cells: [{ textContent: "OTHER" }, { textContent: "Another master" }] }
+        ];
+        const search = () => ({
+          placeholder: "Search " + view,
+          closest: () => ({ querySelectorAll: () => rows }),
+          addEventListener: function (_, handler) { this.filter = handler; }
+        });
+        const input = search();
+        bindMasterSearch(input);
+        input.value = "updated " + id.toLowerCase();
+        input.filter();
+        check(!rows[0].hidden && rows[1].hidden, view + ": search did not match case-insensitive name and ID");
+        const rerender = search();
+        bindMasterSearch(rerender);
+        check(rerender.value === input.value && rows[1].hidden, view + ": search lost after navigation rerender");
+        rerender.value = "";
+        rerender.filter();
+        check(rows.every((row) => !row.hidden), view + ": clearing search did not restore rows");
+
+        window.confirm = () => false;
+        remove(id);
+        check(lookup(), view + ": cancelling delete removed the record");
+        window.confirm = () => true;
+        remove(id);
+        state = loadState();
+        check(!lookup() && !route().includes(updated), view + ": deleted record returned after reload");
+      }
+      return cases.map(({ view }) => view);
+    } finally {
+      ({ state, active, managementView, itemCategoryView, miscellaneousView, managementSelection } = saved);
+      window.confirm = saved.confirm;
+      masterSearchQueries.clear();
+      if (stored === null) localStorage.removeItem("goldland-state");
+      else localStorage.setItem("goldland-state", stored);
+    }
+  })()`, context);
+  assert.equal(checkedMasters.length, 9);
+  console.log('All nine Management submenus passed create, duplicate-ID protection, edit, search, delete and reload checks.');
+} finally {
+  context.FormData = originalFormData;
+}
+
+const sharedApp = { innerHTML: "" };
+const pilotCalls = [];
+const masterData = {
+  parties: [], staffs: [], itemMasters: [], accountMasters: [],
+  itemCategories: { products: [], brands: [], models: [], units: [], subGroups: [], prefixes: [] },
+  miscellaneous: { agents: [], areas: [], costCenters: [], discountCoupons: [], stockLocations: [], cards: [],
+    counters: [], taxSchedules: [], nonTradeSuppliers: [] }
+};
+let pilotSnapshot = { revision: 0, data: masterData };
+let pilotStock = [];
+let pilotSales = [];
+let pilotPurchase;
+const sharedContext = vm.createContext({
+  ...invoiceCalculations, renderInvoiceCopy, structuredClone, crypto: webcrypto,
+  document: { ...documentStub, getElementById: (id) => id === "shared-workspace" || id === "app" ? sharedApp : null },
+  window: { print() {}, confirm: () => true },
+  localStorage: { getItem() { throw new Error("Pilot read prototype storage"); }, setItem() { throw new Error("Pilot wrote prototype storage"); } },
+  FormData: class { constructor(values) { this.values = values; } get(name) { return this.values[name] ?? null; } },
+  setTimeout() {},
+  fetch: async (path, options) => {
+    const body = options?.body ? JSON.parse(options.body) : undefined;
+    pilotCalls.push({ path, method: options?.method, body });
+    if (path === "/api/staff/session") return { ok: true, json: async () => ({ staff: { role: "admin", username: "manager" } }) };
+    if (path === "/api/pilot/customers") return { ok: true, json: async () => ({ customers: [{ type: "Customer", customerCode: "C1", name: "Sample Customer" }] }) };
+    if (path === "/api/pilot/sales" && !body) return { ok: true, json: async () => ({ sales: pilotSales }) };
+    if (path === "/api/pilot/sale-preview") return { ok: true, json: async () => ({ preview: { totalPaise: 200000, quote: "quote" } }) };
+    if (path === "/api/pilot/sales" && body) {
+      pilotSales = [{ id: body.id, postedAt: "2026-12-09T12:00:00Z", postedBy: "manager",
+        customer: { id: "C1", name: "Sample Customer" }, discountPaise: 10000, totalPaise: 190000,
+        payment: { receivedPaise: 125000, balancePaise: 65000, breakup: body.payment },
+        lines: [{ barcode: body.barcodes[0], itemName: "Shared Gold Ring", qty: 1, gross: 2.0001,
+          stone: 0.25, net: 1.7501, amount: 2000, rate: 1000, tax: 0 }] }];
+      return { ok: true, json: async () => ({ sale: pilotSales[0] }) };
+    }
+    if (path === "/api/pilot/purchases" && body) {
+      pilotPurchase = { ...body, postedAt: "2026-12-09T12:00:00Z", supplier: "Sample Supplier" };
+      return { ok: true, json: async () => ({ purchase: pilotPurchase }) };
+    }
+    if (path === "/api/pilot/masters") {
+      if (body) pilotSnapshot = { revision: body.revision + 1, data: body.data };
+      return { ok: true, json: async () => pilotSnapshot };
+    }
+    if (path === "/api/pilot/stock-register") return { ok: true, json: async () => ({ stock: pilotStock }) };
+    if (path === "/api/pilot/stock-history?barcode=pilot-123") {
+      return { ok: true, json: async () => ({ history: [{
+        id: "receipt-test", kind: "receipt", at: "2026-12-10T12:00:00.000Z", by: "test-admin",
+        before: { qty: 0, gross: 0, stone: 0 }, after: { qty: 1, gross: 2.0001, stone: 0.25 }
+      }] }) };
+    }
+    if (path === "/api/pilot/stock-intakes") {
+      const tag = body.tags[0];
+      pilotStock = [{ barcode: tag.barcode, itemName: tag.itemName, gross: tag.grossUnits / 10000, stone: tag.stoneUnits / 10000 }];
+      return { ok: true, json: async () => ({ intake: { tags: body.tags } }) };
+    }
+    throw new Error("Unexpected request " + path);
+  }
+});
+vm.runInContext(appSource, sharedContext, { filename: "shared-workspace.js" });
+await vm.runInContext("sharedWorkspaceReady", sharedContext);
+assert.match(sharedApp.innerHTML, /class="sidebar"/);
+assert.match(sharedApp.innerHTML, /data-nav="Accounts"/);
+assert.match(sharedApp.innerHTML, /data-nav="Work Orders"/);
+assert.match(sharedApp.innerHTML, /data-nav="Financial Reports"/);
+await vm.runInContext('refreshSharedWorkspace("Management")', sharedContext);
+await vm.runInContext(`formHandlers.itemMaster({ preventDefault() {}, currentTarget: { itemId: "SHARED-RING", itemName: "Shared Gold Ring", ornament: "on" } })`, sharedContext);
+assert.equal(pilotSnapshot.data.itemMasters[0].itemName, "Shared Gold Ring");
+await vm.runInContext('refreshSharedWorkspace("Barcode")', sharedContext);
+assert.match(sharedApp.innerHTML, /<option value="SHARED-RING">Shared Gold Ring/);
+await vm.runInContext(`barcodeEntryLine = { barcode: "PILOT-123", itemId: "SHARED-RING", itemName: "Shared Gold Ring", gross: 2.0001, stone: 0.25, qty: 1, itemType: "Ormt" };
+barcodeEntryCommand("save");`, sharedContext);
+const sharedReceipt = pilotCalls.find(({ path }) => path === "/api/pilot/stock-intakes");
+assert.equal(sharedReceipt.body.tags[0].grossUnits, 20001);
+assert.equal(sharedReceipt.body.tags[0].details.itemId, "SHARED-RING");
+await vm.runInContext('sharedBarcodeQuery = "pilot-123"; refreshSharedWorkspace("Stock");', sharedContext);
+assert.match(sharedApp.innerHTML, /Shared Gold Ring/);
+assert.match(sharedApp.innerHTML, /2\.0001/);
+assert.match(sharedApp.innerHTML, /aria-label="Barcode history"/);
+await vm.runInContext('refreshSharedWorkspace("Sales")', sharedContext);
+assert.match(sharedApp.innerHTML, /Save \(F9\)/);
+await vm.runInContext(`state.bills[0].sections.sales = [{ barcode: "PILOT-123", qty: 1, amount: 2000, itemName: "Shared Gold Ring" }];
+state.bills[0].customerId = "C1";
+state.bills[0].totals.flatDiscount = 100;
+state.bills[0].paymentBreakup = { cash: 500, card: 750 };
+handleAction("save-current-bill");`, sharedContext);
+const sharedSale = pilotCalls.find(({ path, method }) => path === "/api/pilot/sales" && method === "POST");
+assert.deepEqual(sharedSale.body.payment, { cash: 50000, card: 75000, gpay: 0, bank: 0, other: 0, reference: "" });
+assert.equal(sharedSale.body.discountPaise, 10000);
+await vm.runInContext('refreshSharedWorkspace("Sales")', sharedContext);
+assert.match(sharedApp.innerHTML, /Sample Customer/);
+assert.equal(vm.runInContext("state.bills[0].amount", sharedContext), 1900);
+await vm.runInContext('refreshSharedWorkspace("Purchase")', sharedContext);
+assert.match(sharedApp.innerHTML, /Purchase Invoice/);
+assert.match(sharedApp.innerHTML, /data-line-field="barcode"/);
+await vm.runInContext(`sharedPurchaseDraft.customerId = "SUP1";
+sharedPurchaseDraft.sections.exchange = [{ barcode: "PUR-1", qty: 1, gross: 2, stone: 0, rate: 1000, itemName: "Shared Gold Ring" }];
+handleAction("save-current-bill");`, sharedContext);
+assert.equal(pilotPurchase.lines[0].barcode, "PUR-1");
+console.log("Existing shared Management, Barcode Entry, Stock Register, Sales and Purchase screens passed the pilot wiring checks.");

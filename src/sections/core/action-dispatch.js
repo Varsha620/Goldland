@@ -104,6 +104,38 @@ function removeDiscount(button) {
 }
 
 function handleAction(action, source) {
+  if (sharedWorkspace && action === "logout") return lockSharedWorkspace();
+  if (sharedWorkspace && !sharedScreenConnected()) return;
+  const stockDocumentKind = sharedWorkspace && sharedStockDocumentKind();
+  if (stockDocumentKind) {
+    const actions = stockDocumentKind === "purchase-return"
+      ? ["save-current-bill", "refresh", "shared-remove-return-row", "void-bill", "edit-current-bill",
+        "previous-bill", "next-bill", "print-last-bill", "close-billing"]
+      : ["save-stock-adjustment", "refresh-stock-adjustment", "delete-stock-adjustment",
+        "edit-current-bill", "print-stock-adjustment", "close-stock-adjustment"];
+    if (actions.includes(action)) {
+      if (!blockedByDayLock(action)) return sharedStockDocumentAction(stockDocumentKind, action);
+      return;
+    }
+    if (["delete-line", "delete-stock-adjustment-line", "add-stock-adjustment-line"].includes(action)) {
+      if (sharedStockDocumentPending || (stockDocumentKind === "purchase-return" ? sharedReturnDraft : stockAdjustmentDraft)?.saved) return;
+    }
+  }
+  if (sharedWorkspace && action === "refresh" && (active === "Stock" || active === "Management")) {
+    return refreshSharedWorkspace();
+  }
+  if (sharedWorkspace && active === "Purchase" &&
+      ["save-current-bill", "new-shared-purchase", "edit-current-bill", "void-bill", "previous-bill",
+        "next-bill", "print-last-bill", "refresh", "close-billing", "quick-add-customer"].includes(action)) {
+    return sharedPurchaseAction(action);
+  }
+  if (sharedWorkspace && active === "Sales" &&
+      ["new-sales-bill", "save-current-bill", "edit-current-bill", "void-bill", "repost-bill", "previous-bill",
+        "next-bill", "print-last-bill", "billing-settings", "billing-notes", "refresh", "close-billing",
+        "quick-add-customer", "open-customer", "help"].includes(action)) return sharedSalesAction(action);
+  if (sharedWorkspace && active === "Sales" && (currentSalesRecord()?.saved || sharedSalePending) &&
+      ["add-bill-item", "delete-line", "remove-discount"].includes(action)) return;
+  if (sharedWorkspace && active === "Purchase" && (sharedPurchaseDraft?.saved || sharedPurchasePending) && action === "delete-line") return;
   if (blockedByDayLock(action)) return;
   if(action==='work-add-expense'){
     const kind=currentOperationalKind(),config=kind?operationalConfig(kind):null,draft=config?.get();

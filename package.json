@@ -6,6 +6,9 @@
   "scripts": {
     "build": "node --preserve-symlinks-main scripts/build.mjs",
     "start": "node --preserve-symlinks-main server.mjs",
-    "test": "node --preserve-symlinks-main tests/smoke.test.mjs && node --preserve-symlinks-main tests/runtime.test.mjs && node --preserve-symlinks-main tests/server.test.mjs"
+    "pilot:recovery": "node --preserve-symlinks-main scripts/pilot-recovery.mjs",
+    "pilot:rehearse": "node --preserve-symlinks-main tests/pilot-rehearsal.test.mjs",
+    "pilot:check": "node --preserve-symlinks-main --test tests/sales-store.test.mjs tests/staff-auth.test.mjs tests/staff-auth-http.test.mjs tests/pilot-sign-in.test.mjs tests/pilot-sales-browser.test.mjs tests/pilot-stock-browser.test.mjs tests/pilot-sales-http.test.mjs tests/pilot-recovery.test.mjs",
+    "test": "node --preserve-symlinks-main tests/smoke.test.mjs && node --preserve-symlinks-main tests/runtime.test.mjs && node --preserve-symlinks-main tests/sales-store.test.mjs && node --preserve-symlinks-main tests/staff-auth.test.mjs && node --preserve-symlinks-main tests/staff-auth-http.test.mjs && node --preserve-symlinks-main tests/pilot-sign-in.test.mjs && node --preserve-symlinks-main tests/pilot-sales-browser.test.mjs && node --preserve-symlinks-main tests/pilot-stock-browser.test.mjs && node --preserve-symlinks-main tests/pilot-sales-http.test.mjs && node --preserve-symlinks-main tests/pilot-recovery.test.mjs && node --preserve-symlinks-main tests/server.test.mjs"
   }
 }

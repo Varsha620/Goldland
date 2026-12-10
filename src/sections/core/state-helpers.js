@@ -63,6 +63,7 @@ function normalizeAccountMaster(item) {
 }
 
 function saveState() {
+  if (sharedWorkspace) return;
   localStorage.setItem("goldland-state", JSON.stringify(state));
 }
 

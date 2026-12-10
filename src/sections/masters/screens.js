@@ -31,7 +31,7 @@ function managementPartyWindow(title, type, columns, rowMapper, action) {
 }
 
 function masterSelectCell(value, kind, id, group = "", active = false) {
-  return `<span class="master-select-cell ${active ? "active" : ""}" data-master-kind="${kind}" data-master-id="${id}" data-master-group="${group}">${value || "-"}</span>`;
+  return `<span class="master-select-cell ${active ? "active" : ""}" data-master-kind="${kind}" data-master-id="${escapeHtml(id)}" data-master-group="${group}">${escapeHtml(value || "-")}</span>`;
 }
 
 function managementRowWithActions(row, editAction, deleteAction) {
@@ -1023,5 +1023,25 @@ function accountInlineForm(account) {
       ${select("adminOnly", "Admin ONLY", ["No", "Yes"], account.adminOnly ? "Yes" : "No")}
     </div></section>
   `, "Update Account");
+}
+
+const masterSearchQueries = new Map();
+
+function bindMasterSearch(input) {
+  const pane = input.closest(".master-list-pane");
+  const rows = pane.querySelectorAll("tbody tr");
+  const key = [managementView, input.placeholder].join("|");
+  const filter = () => {
+    const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    for (const row of rows) {
+      const text = Array.from(row.cells, (cell) => cell.textContent.trim()).join(" ").toLowerCase();
+      row.hidden = !terms.every((term) => text.includes(term));
+    }
+    if (input.value) masterSearchQueries.set(key, input.value);
+    else masterSearchQueries.delete(key);
+  };
+  input.value = masterSearchQueries.get(key) || "";
+  filter();
+  input.addEventListener("input", filter);
 }
 

@@ -47,30 +47,30 @@ document.addEventListener('change',event=>{
 });
 document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.dataset.blFilter==='query'){event.preventDefault();document.querySelector('[data-bl-action="show"]')?.click();}const row=event.target.closest('[data-bl-item]');if(row&&event.key==='Enter'){event.preventDefault();row.click();}});
 var barcodeMultipleRows=[];
-var barcodeMultipleScan='';
+var barcodeMultipleInput='';
 var barcodeMultipleQty=1;
 var barcodeMultipleMessage='';
 const barcodeMultipleColumns=[['sl','Sl'],['iid','ID'],['name','Item Name'],['description','Description'],['barcode','Barcode'],['itemType','Item Type'],['nos','Nos'],['gross','Gross'],['stone','Stone'],['net','Net Weight'],['stoneMode','StnMode'],['stnChr','StnCharge'],['vaPerc','VA %'],['mcPerGrm','MC/Grm'],['totalMC','Total MC'],['price','Price'],['bisUid','BIS'],['smithName','Smith'],['dmdCarat','Cl_DmdWght'],['dmdPcs','Cl_pcs'],['dmdSRate','cl_sellrate'],['dmdSaleAmt','DmdSaleamt'],['otherStone','otherStone'],['priceWithTax','gpricewithtax'],['clrStn','ClrStn'],['clrStnRate','ClrStnRate']];
 function barcodeStandaloneEditScreen(){
  const row=barcodeItemEditDraft,totals=row?{nos:Number(row.qty||0),gross:Number(row.gross||0),stone:Number(row.stone||0),net:Number(row.gross||0)-Number(row.stone||0)}:{nos:0,gross:0,stone:0,net:0};
- return `${moduleSwitcher('Barcode',BARCODE_ITEMS,barcodeView,'data-barcode-section')}<section class="be-window bi-window" aria-label="Barcode Edit"><header class="bl-title">Barcode Edit</header><div class="bi-top"><div><label>Barcode<input data-bi-scan value="${escapeHtml(barcodeItemEditScan)}" autocomplete="off"></label><label>Item Name<input readonly value="${escapeHtml(row?.itemName||'')}"></label></div><div class="bi-actions"><button data-bi-action="show">Show</button><button data-bi-action="update">Update</button><button data-bi-action="print">Print</button></div></div>${barcodeItemEditMessage?`<div class="be-message" role="status">${escapeHtml(barcodeItemEditMessage)}</div>`:''}<div class="bl-grid bi-grid" tabindex="0" role="region" aria-label="Barcode edit details">${row?`<table><thead><tr>${barcodeEntryFields.map(([,label])=>`<th>${label}</th>`).join('')}</tr></thead><tbody><tr>${barcodeEntryFields.map(([key,label,type])=>`<td>${key==='net'?`<output data-bi-net>${totals.net.toFixed(3)}</output>`:Array.isArray(type)?`<select data-bi-field="${key}" aria-label="${label}">${type.map(value=>`<option ${row[key]===value?'selected':''}>${value}</option>`).join('')}</select>`:`<input data-bi-field="${key}" aria-label="${label}" ${['barcode','itemId','itemName'].includes(key)?'readonly':''} type="${type==='number'?'number':'text'}" ${type==='number'?'min="0" step="0.001"':''} value="${escapeHtml(String(row[key]??(type==='number'?0:'')))}">`}</td>`).join('')}</tr></tbody></table>`:''}</div><div class="bi-totals"><strong>Total</strong>${Object.entries(totals).map(([key,value])=>`<label>${({nos:'Nos',gross:'Gross',stone:'Stone',net:'Net'})[key]}<output data-bi-total="${key}">${row?value.toFixed(key==='nos'?0:3):''}</output></label>`).join('')}</div></section>`;
+ return `${moduleSwitcher('Barcode',BARCODE_ITEMS,barcodeView,'data-barcode-section')}<section class="be-window bi-window" aria-label="Barcode Edit"><header class="bl-title">Barcode Edit</header><div class="bi-top"><div><label>Barcode<input data-bi-barcode value="${escapeHtml(barcodeItemEditInput)}" autocomplete="off"></label><label>Item Name<input readonly value="${escapeHtml(row?.itemName||'')}"></label></div><div class="bi-actions"><button data-bi-action="show">Show</button><button data-bi-action="update">Update</button><button data-bi-action="print">Print</button></div></div>${barcodeItemEditMessage?`<div class="be-message" role="status">${escapeHtml(barcodeItemEditMessage)}</div>`:''}<div class="bl-grid bi-grid" tabindex="0" role="region" aria-label="Barcode edit details">${row?`<table><thead><tr>${barcodeEntryFields.map(([,label])=>`<th>${label}</th>`).join('')}</tr></thead><tbody><tr>${barcodeEntryFields.map(([key,label,type])=>`<td>${key==='net'?`<output data-bi-net>${totals.net.toFixed(3)}</output>`:Array.isArray(type)?`<select data-bi-field="${key}" aria-label="${label}">${type.map(value=>`<option ${row[key]===value?'selected':''}>${value}</option>`).join('')}</select>`:`<input data-bi-field="${key}" aria-label="${label}" ${['barcode','itemId','itemName'].includes(key)?'readonly':''} type="${type==='number'?'number':'text'}" ${type==='number'?'min="0" step="0.001"':''} value="${escapeHtml(String(row[key]??(type==='number'?0:'')))}">`}</td>`).join('')}</tr></tbody></table>`:''}</div><div class="bi-totals"><strong>Total</strong>${Object.entries(totals).map(([key,value])=>`<label>${({nos:'Nos',gross:'Gross',stone:'Stone',net:'Net'})[key]}<output data-bi-total="${key}">${row?value.toFixed(key==='nos'?0:3):''}</output></label>`).join('')}</div></section>`;
 }
 function barcodeMultipleAdd(){
- const code=barcodeMultipleScan.trim().toUpperCase();
- if(!code)throw Error('Scan or enter a barcode.');
+ const code=barcodeMultipleInput.trim().toUpperCase();
+ if(!code)throw Error('Enter a barcode.');
  if(!Number.isInteger(barcodeMultipleQty)||barcodeMultipleQty<1||barcodeMultipleQty>5000)throw Error('Qty must be a whole number from 1 to 5000.');
  const row=barcodeListData().find(r=>r.barcode.toUpperCase()===code);
  if(!row)throw Error(`Barcode ${code} was not found.`);
  const existing=barcodeMultipleRows.find(r=>r.barcode===row.barcode);
  if(existing)existing.printCopies+=barcodeMultipleQty;else barcodeMultipleRows.push({...row,printCopies:barcodeMultipleQty});
  if(barcodeMultipleRows.reduce((sum,r)=>sum+r.printCopies,0)>5000){if(existing)existing.printCopies-=barcodeMultipleQty;else barcodeMultipleRows.pop();throw Error('Print at most 5,000 stickers per job.');}
- barcodeMultipleScan='';barcodeMultipleMessage='';
+ barcodeMultipleInput='';barcodeMultipleMessage='';
 }
 function barcodeMultiplePrintScreen(){
- return `${moduleSwitcher('Barcode',BARCODE_ITEMS,barcodeView,'data-barcode-section')}<section class="be-window bm-window" aria-label="Barcode Printing"><header class="bl-title">Barcode Printing</header><div class="bm-controls"><label>Barcode<input autofocus data-bm-scan value="${escapeHtml(barcodeMultipleScan)}" autocomplete="off" placeholder="Scan barcode and press Enter"></label><label>Qty<input data-bm-qty type="number" min="1" max="5000" step="1" value="${barcodeMultipleQty}"></label><button data-bm-action="add">Add</button><button data-bm-action="print">Barcode Print</button></div>${barcodeMultipleMessage?`<div class="be-message" role="status">${escapeHtml(barcodeMultipleMessage)}</div>`:''}<div class="bl-grid bm-grid" tabindex="0" role="region" aria-label="Barcode printing queue"><table><thead><tr>${barcodeMultipleColumns.map(([,label])=>`<th>${label}</th>`).join('')}<th>Print Qty</th><th>Remove</th></tr></thead><tbody>${barcodeMultipleRows.map((row,index)=>`<tr>${barcodeMultipleColumns.map(([key])=>`<td>${key==='sl'?index+1:key==='itemType'?escapeHtml(row.itemType==='Ormt'?'Ornament':row.itemType||'Ornament'):key==='stoneMode'?escapeHtml(row.stoneMode==='Amt'?'Amount':row.stoneMode||'Amount'):barcodeListCell(row,key)}</td>`).join('')}<td><input type="number" min="1" max="5000" step="1" data-bm-copies="${index}" value="${row.printCopies}" aria-label="Print Qty for ${escapeHtml(row.barcode)}"></td><td><button data-bm-remove="${index}" aria-label="Remove ${escapeHtml(row.barcode)}">×</button></td></tr>`).join('')||'<tr><td colspan="28">Scan a barcode and press Enter to add it to the print queue.</td></tr>'}</tbody></table></div><div class="bm-summary">${barcodeMultipleRows.length} barcodes · ${barcodeMultipleRows.reduce((sum,r)=>sum+r.printCopies,0)} stickers</div></section>`;
+ return `${moduleSwitcher('Barcode',BARCODE_ITEMS,barcodeView,'data-barcode-section')}<section class="be-window bm-window" aria-label="Barcode Printing"><header class="bl-title">Barcode Printing</header><div class="bm-controls"><label>Barcode<input autofocus data-bm-barcode value="${escapeHtml(barcodeMultipleInput)}" autocomplete="off" placeholder="Type barcode and press Enter"></label><label>Qty<input data-bm-qty type="number" min="1" max="5000" step="1" value="${barcodeMultipleQty}"></label><button data-bm-action="add">Add</button><button data-bm-action="print">Barcode Print</button></div>${barcodeMultipleMessage?`<div class="be-message" role="status">${escapeHtml(barcodeMultipleMessage)}</div>`:''}<div class="bl-grid bm-grid" tabindex="0" role="region" aria-label="Barcode printing queue"><table><thead><tr>${barcodeMultipleColumns.map(([,label])=>`<th>${label}</th>`).join('')}<th>Print Qty</th><th>Remove</th></tr></thead><tbody>${barcodeMultipleRows.map((row,index)=>`<tr>${barcodeMultipleColumns.map(([key])=>`<td>${key==='sl'?index+1:key==='itemType'?escapeHtml(row.itemType==='Ormt'?'Ornament':row.itemType||'Ornament'):key==='stoneMode'?escapeHtml(row.stoneMode==='Amt'?'Amount':row.stoneMode||'Amount'):barcodeListCell(row,key)}</td>`).join('')}<td><input type="number" min="1" max="5000" step="1" data-bm-copies="${index}" value="${row.printCopies}" aria-label="Print Qty for ${escapeHtml(row.barcode)}"></td><td><button data-bm-remove="${index}" aria-label="Remove ${escapeHtml(row.barcode)}">×</button></td></tr>`).join('')||'<tr><td colspan="28">Type a barcode and press Enter to add it to the print queue.</td></tr>'}</tbody></table></div><div class="bm-summary">${barcodeMultipleRows.length} barcodes · ${barcodeMultipleRows.reduce((sum,r)=>sum+r.printCopies,0)} stickers</div></section>`;
 }
 function barcodeMultiplePrint(){
- if(barcodeMultipleScan.trim())barcodeMultipleAdd();
+ if(barcodeMultipleInput.trim())barcodeMultipleAdd();
  if(!barcodeMultipleRows.length)throw Error('Add at least one barcode to print.');
  const total=barcodeMultipleRows.reduce((sum,row)=>sum+row.printCopies,0);
  if(total>5000||barcodeMultipleRows.some(row=>!Number.isInteger(row.printCopies)||row.printCopies<1))throw Error('Enter valid print quantities, up to 5,000 stickers per job.');
@@ -81,29 +81,29 @@ function barcodeMultiplePrint(){
  window.print();
 }
 window.addEventListener?.('afterprint',()=>document.querySelector('.bm-print-sheet')?.remove());
-document.addEventListener('input',event=>{if(event.target.hasAttribute('data-bm-scan'))barcodeMultipleScan=event.target.value;if(event.target.hasAttribute('data-bm-qty'))barcodeMultipleQty=Number(event.target.value);});
+document.addEventListener('input',event=>{if(event.target.hasAttribute('data-bm-barcode'))barcodeMultipleInput=event.target.value;if(event.target.hasAttribute('data-bm-qty'))barcodeMultipleQty=Number(event.target.value);});
 document.addEventListener('change',event=>{if(event.target.hasAttribute('data-bm-copies')){const row=barcodeMultipleRows[Number(event.target.dataset.bmCopies)],qty=Number(event.target.value);if(Number.isInteger(qty)&&qty>0&&qty<=5000)row.printCopies=qty;else event.target.value=row.printCopies;}});
 document.addEventListener('click',event=>{
  const remove=event.target.closest('[data-bm-remove]');if(remove){barcodeMultipleRows.splice(Number(remove.dataset.bmRemove),1);render();return;}
  const action=event.target.closest('[data-bm-action]')?.dataset.bmAction;if(!action)return;
  try{barcodeMultipleMessage='';if(action==='add')barcodeMultipleAdd();if(action==='print'){barcodeMultiplePrint();return;}}catch(error){barcodeMultipleMessage=error.message;}
- render();document.querySelector('[data-bm-scan]')?.focus();
+ render();document.querySelector('[data-bm-barcode]')?.focus();
 });
-document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.hasAttribute('data-bm-scan')){event.preventDefault();document.querySelector('[data-bm-action="add"]')?.click();}});
-var barcodeItemEditScan='';
+document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.hasAttribute('data-bm-barcode')){event.preventDefault();document.querySelector('[data-bm-action="add"]')?.click();}});
+var barcodeItemEditInput='';
 var barcodeItemEditDraft=null;
 var barcodeItemEditSource=null;
 var barcodeItemEditMessage='';
 function barcodeItemEditShow(){
- const row=barcodeListData().find(r=>r.barcode.toUpperCase()===barcodeItemEditScan.trim().toUpperCase());
+ const row=barcodeListData().find(r=>r.barcode.toUpperCase()===barcodeItemEditInput.trim().toUpperCase());
  barcodeItemEditDraft=null;barcodeItemEditSource=null;
- if(!row)throw Error('Barcode not found. Scan or enter an existing barcode.');
+ if(!row)throw Error('Barcode not found. Enter an existing barcode.');
  barcodeItemEditSource=structuredClone(row);
  barcodeItemEditDraft={...row,itemId:row.iid,itemName:row.name,qty:row.nos,gross:row.gross,stone:row.stone,itemType:row.itemType||'Ormt',stoneMode:row.stoneMode||'Amt',stoneCharge:row.stnChr,va:row.vaPerc,mcGram:row.mcPerGrm,other:row.otherCharge,smith:row.smithName,pmcGram:row.pmcPerGrm,pmc:row.purchaseMC};
 }
 function barcodeItemEditUpdate(){
  if(!barcodeItemEditDraft||!barcodeItemEditSource)throw Error('Use Show to load a barcode before updating.');
- if(barcodeItemEditScan.trim().toUpperCase()!==barcodeItemEditSource.barcode.toUpperCase())throw Error('Use Show to load the barcode currently entered.');
+ if(barcodeItemEditInput.trim().toUpperCase()!==barcodeItemEditSource.barcode.toUpperCase())throw Error('Use Show to load the barcode currently entered.');
  const line=barcodeEntryCalculate(barcodeItemEditDraft),source=barcodeItemEditSource;
  if(!Number.isInteger(line.qty)||line.qty<0)throw Error('Nos must be a non-negative whole number.');
  if(barcodeEntryFields.some(([key,,type])=>type==='number'&&(!Number.isFinite(line[key])||line[key]<0))||line.stone>line.gross)throw Error('Enter valid values. Stone weight cannot exceed gross weight.');
@@ -122,12 +122,12 @@ function barcodeItemEditUpdate(){
 }
 function barcodeItemEditPrint(){
  if(!barcodeItemEditDraft)throw Error('Use Show to load a barcode before printing.');
- const savedRows=barcodeMultipleRows,savedScan=barcodeMultipleScan;
- try{barcodeMultipleRows=[{...barcodeListNormalize(barcodeItemEditDraft),printCopies:1}];barcodeMultipleScan='';barcodeMultiplePrint();}finally{barcodeMultipleRows=savedRows;barcodeMultipleScan=savedScan;}
+ const savedRows=barcodeMultipleRows,savedInput=barcodeMultipleInput;
+ try{barcodeMultipleRows=[{...barcodeListNormalize(barcodeItemEditDraft),printCopies:1}];barcodeMultipleInput='';barcodeMultiplePrint();}finally{barcodeMultipleRows=savedRows;barcodeMultipleInput=savedInput;}
 }
 document.addEventListener('input',event=>{
  const el=event.target;
- if(el.hasAttribute('data-bi-scan'))barcodeItemEditScan=el.value;
+ if(el.hasAttribute('data-bi-barcode'))barcodeItemEditInput=el.value;
  if(el.dataset.biField&&barcodeItemEditDraft){const key=el.dataset.biField,type=barcodeEntryFields.find(f=>f[0]===key)?.[2];if(['barcode','itemId','itemName'].includes(key))return;barcodeItemEditDraft[key]=type==='number'?Number(el.value):el.value;
  const totals={nos:barcodeItemEditDraft.qty,gross:barcodeItemEditDraft.gross,stone:barcodeItemEditDraft.stone,net:Number(barcodeItemEditDraft.gross)-Number(barcodeItemEditDraft.stone)};
  for(const [k,v] of Object.entries(totals)){const output=document.querySelector(`[data-bi-total="${k}"]`);if(output)output.textContent=Number(v||0).toFixed(k==='nos'?0:3);}const net=document.querySelector('[data-bi-net]');if(net)net.textContent=totals.net.toFixed(3);
@@ -135,7 +135,7 @@ document.addEventListener('input',event=>{
 });
 document.addEventListener('change',event=>{if(event.target.dataset.biField&&barcodeItemEditDraft)barcodeItemEditDraft[event.target.dataset.biField]=event.target.type==='number'?Number(event.target.value):event.target.value;});
 document.addEventListener('click',event=>{const action=event.target.closest('[data-bi-action]')?.dataset.biAction;if(!action)return;try{barcodeItemEditMessage='';if(action==='show')barcodeItemEditShow();if(action==='update')barcodeItemEditUpdate();if(action==='print'){barcodeItemEditPrint();return;}}catch(error){barcodeItemEditMessage=error.message;}render();});
-document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.hasAttribute('data-bi-scan')){event.preventDefault();document.querySelector('[data-bi-action="show"]')?.click();}});
+document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.hasAttribute('data-bi-barcode')){event.preventDefault();document.querySelector('[data-bi-action="show"]')?.click();}});
 
 var barcodeReportView='Barcode Entry';
 var barcodeReportUi={shown:false,page:0,pageSize:50,zoom:1,hidden:false,a4:false,dateOpen:false};

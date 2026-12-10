@@ -85,6 +85,7 @@ function setupSalesHeaderFields() {
     }
     applyBillFinancials(bill);
     saveState();
+    if (sharedWorkspace) return;
     render();
   }));
 }
@@ -458,7 +459,8 @@ function loadSavedLineIntoEntry(row) {
   entryRow.dataset.linkedItemId = line.itemId || "";
   entryRow.dataset.linkedItemName = line.itemName || "";
   entryRow.dataset.linkedBarcode = line.barcode || "";
-  fillEntryRow(entryRow, line);
+  const taggedStockDocument = sharedWorkspace && ["purchase-return", "stock-adjustment-entry"].includes(row.dataset.editLineKind);
+  fillEntryRow(entryRow, line, { weightDecimals: taggedStockDocument ? 4 : 3 });
   const addButton = row.closest(".classic-entry-area")?.querySelector("[data-action='add-bill-item']");
   if (addButton) addButton.textContent = "Update Item";
   entryRow.querySelector("[data-line-field]")?.focus();
@@ -616,7 +618,7 @@ function editableLineForRow(row) {
   return null;
 }
 
-function fillEntryRow(entryRow, sourceLine) {
+function fillEntryRow(entryRow, sourceLine, { weightDecimals = 3 } = {}) {
   const line = { ...sourceLine };
   const aliases = {
     barcode: ["barcode", "itemCode", "itemId"],
@@ -683,7 +685,9 @@ function fillEntryRow(entryRow, sourceLine) {
     const candidates = aliases[key] || [key];
     const value = candidates.map((name) => line[name]).find((item) => item !== undefined && item !== null && item !== "");
     if (value === undefined || value === null) return;
-    field.value = typeof value === "number" ? numericValue(value, String(key).toLowerCase().includes("qty") || key === "nos" || key === "pcs" ? 0 : 3) : value;
+    const decimals = String(key).toLowerCase().includes("qty") || key === "nos" || key === "pcs"
+      ? 0 : isWeightEntryKey(key) ? weightDecimals : 3;
+    field.value = typeof value === "number" ? numericValue(value, decimals) : value;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }

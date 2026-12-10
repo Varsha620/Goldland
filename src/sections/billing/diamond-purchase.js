@@ -25,10 +25,14 @@ function setupDmdPurchaseControls() {
     const autofill=()=>{
       const entryRow=input.closest('tr');
       if(active!=='Sales'||salesView==='Sales Order'||!entryRow||entryRow.dataset.stockFilling)return;
-      const stock=findStockByBarcode(input.value);if(!stock)return;
+      const stock=findStockByBarcode(input.value);
+      input.setCustomValidity?.('');
+      if(!stock)return;
       if(Number(stock.qty??stock.nos??0)<=0){input.setCustomValidity?.('This barcode is sold out.');return;}
-      input.setCustomValidity?.('');entryRow.dataset.stockFilling='1';
-      try{fillEntryRow(entryRow,saleDetailsFromStock(stock));}finally{delete entryRow.dataset.stockFilling;}
+      entryRow.dataset.stockFilling='1';
+      const details = saleDetailsFromStock(stock);
+      if (sharedWorkspace) Object.assign(details, { rate: stock.rate, goldRate: stock.rate, cessPct: stock.cessPct });
+      try{fillEntryRow(entryRow,details,{weightDecimals:4});}finally{delete entryRow.dataset.stockFilling;}
     };
     input.addEventListener('input',autofill);input.addEventListener('change',autofill);
   });

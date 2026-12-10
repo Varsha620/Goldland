@@ -1,8 +1,9 @@
 const DMD_RETURN_TYPES = ["Sales Return", "Opening Stock", "Local Purchase"];
 
 let state = null;
-state = loadState();
-state = ensureDemoData(state);
+const sharedWorkspace = Boolean(document.getElementById("shared-workspace"));
+state = sharedWorkspace ? structuredClone(seed) : loadState();
+if (!sharedWorkspace) state = ensureDemoData(state);
 let active = "Dashboard";
 let expandedNavGroups = new Set();
 let managementView = "Customers";
@@ -24,7 +25,7 @@ let utilityView = "Day Lock";
 let utilityAdminAuthenticated = false;
 let dayLockDraft = { from: new Date().toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10), user: "" };
 let barcodeCheckingQuery = "";
-let barcodeVerification = { scan: "", location: "", tagWeight: 0, autoVerify: false, appendScans: false, appendExpected: false, scanned: [], expected: [], verified: [] };
+let barcodeVerification = { input: "", location: "", tagWeight: 0, autoVerify: false, appendBarcodes: false, appendExpected: false, entered: [], expected: [], verified: [] };
 let selectedSchemeMasterId = "MT";
 let schemeMasterSearch = "";
 let selectedSchemeMemberId = "H1910";
@@ -152,7 +153,7 @@ let salesReportOptions = {
 let classicColumnMenu = null;
 let classicColumnFilters = {};
 let classicColumnSorts = {};
-let authenticated = sessionStorage.getItem("goldland-authenticated") === "true";
+let authenticated = !sharedWorkspace && sessionStorage.getItem("goldland-authenticated") === "true";
 
 function rate(type, grade, price, time, reason) {
   return { id: crypto.randomUUID(), type, grade, price, time, reason, user: "Goldland", date: "2026-05-16" };

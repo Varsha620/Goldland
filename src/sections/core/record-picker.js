@@ -8,6 +8,7 @@ function openExistingPartyModal(recordId) {
 }
 
 function deleteManagementRecord(kind, recordId) {
+  if (sharedWorkspace && (sharedBusy || !sharedMasterSnapshot)) return;
   const names = {
     party: "master party",
     employee: "employee",
@@ -20,15 +21,18 @@ function deleteManagementRecord(kind, recordId) {
   if (kind === "itemMaster") state.itemMasters = state.itemMasters.filter((item) => item.itemId !== recordId);
   if (kind === "accountMaster") state.accountMasters = state.accountMasters.filter((account) => account.accountId !== recordId);
   state.audit.unshift(audit(`Deleted ${names[kind]} ${recordId}`));
+  if (sharedWorkspace) return commitSharedMasters("Shared record deleted.");
   saveState();
   render();
   toast("Record deleted.");
 }
 
 function deleteCategoryRecord(key, recordId) {
+  if (sharedWorkspace && (sharedBusy || !sharedMasterSnapshot)) return;
   if (!window.confirm("Delete this item category record?")) return;
   state.itemCategories[key] = (state.itemCategories[key] || []).filter((item) => item.id !== recordId);
   state.audit.unshift(audit(`Deleted ${key} category ${recordId}`));
+  if (sharedWorkspace) return commitSharedMasters("Shared category deleted.");
   saveState();
   render();
   toast("Category record deleted.");
@@ -45,9 +49,11 @@ function openMiscModal(key) {
 }
 
 function deleteMiscRecord(key, recordId) {
+  if (sharedWorkspace && (sharedBusy || !sharedMasterSnapshot)) return;
   if (!window.confirm("Delete this miscellaneous record?")) return;
   state.miscellaneous[key] = (state.miscellaneous[key] || []).filter((item) => miscRecordId(item) !== recordId);
   state.audit.unshift(audit(`Deleted ${miscellaneousTitle(key)} ${recordId}`));
+  if (sharedWorkspace) return commitSharedMasters("Shared master value deleted.");
   saveState();
   render();
   toast("Miscellaneous record deleted.");

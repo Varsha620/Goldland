@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { readAppSource } from "../scripts/app-source.mjs";
 
-const app = await readAppSource();
+const app = (await readAppSource()) + "\n" + await readFile("src/shared/invoice-calculations.js", "utf8")
+  + "\n" + await readFile("src/shared/invoice-copy.js", "utf8");
 const css = await readFile("src/styles.css", "utf8");
 const schema = await readFile("src/schema.sql", "utf8");
 
@@ -166,7 +167,7 @@ assert(app.includes("open-work-cash-smith"), "Cash for Weight Smith workflow act
 assert(app.includes("open-work-jeweller"), "Jeweller workflow action is missing");
 assert(app.includes("open-work-cash-jeweller"), "Cash for Weight Jeweller workflow action is missing");
 assert(app.includes("open-work-refiner"), "Refiner workflow action is missing");
-const stockRegisterSource = app.slice(app.indexOf("function stockRegisterScreen()"), app.indexOf("function management()"));
+const stockRegisterSource = app.slice(app.indexOf("function stockRegisterScreen("), app.indexOf("function management()"));
 assert(stockRegisterSource.includes("stock-register-table"), "Main stock register table is missing");
 assert(!stockRegisterSource.includes("Stock Workflow Register") && !stockRegisterSource.includes("workflow("), "Stock register should contain only the main balance table");
 for (const smithFeature of ["smithWorkOrderScreen", "cashForWeightSmithScreen", "readSmithWorkEntryLine", "readCashWeightSmithEntryLine", "saveSmithWork", "saveCashWeightSmith", "smithWorkFinancials", "cashWeightSmithFinancials"]) {

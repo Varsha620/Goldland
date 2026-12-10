@@ -9,7 +9,9 @@ const barcodeEntryFields = [
 ];
 function newBarcodeEntry() {
  const records=state.barcodeEntries||[];
- return {id:crypto.randomUUID(),entryNo:String(Math.max(0,...records.map(r=>Number(r.entryNo)||0))+1),date:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),time:new Date().toLocaleTimeString('en-GB'),refNo:'',remarks:'',reversePrice:true,popupModel:false,autoUpdate:false,lines:[]};
+ const id=crypto.randomUUID();
+ const entryNo=sharedWorkspace?id.slice(0,8).toUpperCase():String(Math.max(0,...records.map(r=>Number(r.entryNo)||0))+1);
+ return {id,entryNo,date:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),time:new Date().toLocaleTimeString('en-GB'),refNo:'',remarks:'',reversePrice:true,popupModel:false,autoUpdate:false,lines:[]};
 }
 function barcodeEntryCalculate(line) {
  const result={...line};
@@ -18,6 +20,7 @@ function barcodeEntryCalculate(line) {
  return result;
 }
 function barcodeEntryUsedCodes(excludeId='') {
+ if(sharedWorkspace)return new Set(state.stock.map(row=>workflowKey(row.barcode)));
  return new Set([...barcodeMovementData().filter(r=>r.sourceId!==excludeId).map(r=>r.barcode),...BARCODE_WISE_CLOSING_STOCK.map(r=>r.barcode)].filter(Boolean).map(x=>String(x).toUpperCase()));
 }
 function barcodeEntryNextCode(itemId,used) {
@@ -98,6 +101,13 @@ function barcodeEntryScreen() {
  <footer class="be-totals">${input('remarks','Remarks','text',d.remarks)}<div>${Object.entries(totals).map(([k,v])=>`<label><span>${({qty:'Total Qty',gross:'G. Wght',wastage:'Wastage',stone:'Stn. Wght',net:'N. Wght'})[k]}</span><output data-be-total="${k}">${v.toFixed(k==='qty'?0:3)}</output></label>`).join('')}</div></footer></section>`;
 }
 function barcodeEntryCommand(cmd) {
+ if(sharedWorkspace){
+   if(sharedBusy)return;
+   if(cmd==='save')return saveSharedBarcodeEntry();
+   if(cmd==='close')return refreshSharedWorkspace("Stock");
+   if(cmd==='refresh')return refreshSharedWorkspace("Barcode");
+   if(!['add','print','barcodes'].includes(cmd)){barcodeEntryMessage='This action is unavailable for posted shared receipts.';render();return;}
+ }
  barcodeEntryMessage='';
  try {
  if(cmd==='add') {barcodeEntryAddLine();render();document.querySelector('[data-be-line="itemId"]')?.focus();return;}

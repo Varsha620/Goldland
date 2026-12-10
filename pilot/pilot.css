@@ -1,0 +1,49 @@
+.pilot-shell {
+  align-content: center;
+  gap: 16px;
+}
+
+.pilot-shell [hidden] {
+  display: none;
+}
+
+#pilot-sales,
+#pilot-stock {
+  width: min(640px, 100%);
+}
+
+#pilot-sales-controls,
+#pilot-stock-fields,
+.pilot-stock-tag {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+}
+
+#pilot-stock-tags {
+  display: grid;
+  gap: 12px;
+}
+
+.pilot-stock-tag {
+  padding: 12px;
+  border: 1px solid var(--line);
+}
+
+#pilot-sales-controls form:not([hidden]) {
+  display: grid;
+  gap: 8px;
+}
+
+#pilot-sales textarea {
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+}
+
+#pilot-sales-heading,
+#pilot-sales-status {
+  overflow-wrap: anywhere;
+}

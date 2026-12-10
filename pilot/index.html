@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Goldland Staff Pilot</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/pilot/pilot.css" />
+    <script type="module" src="/pilot/sign-in.js"></script>
+  </head>
+  <body>
+    <main class="login-shell pilot-shell">
+      <section class="login-card">
+        <div class="brand-mark">G</div>
+        <h1>Goldland staff pilot</h1>
+        <p id="staff-status" role="status">Checking your staff session…</p>
+        <form id="staff-login" hidden>
+          <label>
+            <span>Username</span>
+            <input name="username" autocomplete="username" maxlength="64" required />
+          </label>
+          <label>
+            <span>Password</span>
+            <input name="password" type="password" autocomplete="current-password" required />
+          </label>
+          <button class="primary" type="submit">Sign in</button>
+        </form>
+        <button id="staff-retry" class="secondary" type="button" hidden>Check session again</button>
+        <button id="staff-logout" class="secondary" type="button" hidden>Sign out</button>
+        <a id="staff-workspace" class="secondary" href="/pilot/workspace" hidden>Open Management and Stock</a>
+      </section>
+      <section id="pilot-sales" class="login-card" hidden aria-labelledby="pilot-sales-title">
+        <h2 id="pilot-sales-title">Tagged Sales Invoice</h2>
+        <p id="pilot-sales-status" role="status"></p>
+        <fieldset id="pilot-sales-controls">
+          <form id="pilot-sales-preview">
+            <label>
+              <span>Type barcodes, one per line</span>
+              <textarea name="barcodes" rows="3" maxlength="10100" autocomplete="off" spellcheck="false" required></textarea>
+            </label>
+            <button class="primary" type="submit">Preview invoice</button>
+          </form>
+          <section id="pilot-sales-summary" hidden>
+            <h3 id="pilot-sales-heading"></h3>
+            <ul id="pilot-sales-lines"></ul>
+            <p id="pilot-sales-total"></p>
+            <p id="pilot-sales-audit"></p>
+          </section>
+          <fieldset id="pilot-sales-payment" hidden>
+            <legend>Payment received</legend>
+            <label><span>Cash (₹)</span><input name="cash" inputmode="decimal" /></label>
+            <label><span>Google Pay (₹)</span><input name="gpay" inputmode="decimal" /></label>
+            <label><span>Card (₹)</span><input name="card" inputmode="decimal" /></label>
+            <label><span>Bank (₹)</span><input name="bank" inputmode="decimal" /></label>
+            <label><span>Other (₹)</span><input name="other" inputmode="decimal" /></label>
+            <label><span>Payment reference</span><input name="reference" maxlength="120" /></label>
+          </fieldset>
+          <button id="pilot-sales-post" class="primary" type="button" hidden>Post invoice</button>
+          <a id="pilot-sales-print" class="secondary" hidden target="_blank" rel="noopener">Print saved invoice</a>
+          <form id="pilot-sales-reopen">
+            <label>
+              <span>Invoice ID</span>
+              <input name="invoiceId" maxlength="64" pattern="[a-zA-Z0-9_\-]{1,64}" required />
+            </label>
+            <button class="secondary" type="submit">Reopen invoice</button>
+          </form>
+          <form id="pilot-sales-reverse" hidden>
+            <label>
+              <span>Reversal reason</span>
+              <input name="reason" maxlength="500" required />
+            </label>
+            <button class="secondary" type="submit">Reverse invoice</button>
+          </form>
+        </fieldset>
+      </section>
+      <section id="pilot-stock" class="login-card" hidden aria-labelledby="pilot-stock-title">
+        <h2 id="pilot-stock-title">Tagged Stock Intake</h2>
+        <p id="pilot-stock-status" role="status"></p>
+        <form id="pilot-stock-rate">
+          <label><span>Shared metal rate (₹/g)</span><input name="rate" inputmode="decimal" required /></label>
+          <button class="secondary" type="submit">Save shared rate</button>
+        </form>
+        <form id="pilot-stock-import">
+          <label><span>Opening-stock reference</span><input name="reference" maxlength="100" required /></label>
+          <label><span>Opening-stock JSON file</span><input name="file" type="file" accept=".json,application/json" required /></label>
+          <button class="secondary" type="submit">Validate opening stock</button>
+          <button id="pilot-stock-import-post" class="primary" type="button" hidden>Post validated opening stock</button>
+        </form>
+        <form id="pilot-stock-form">
+          <fieldset id="pilot-stock-fields">
+            <label><span>Entry type</span>
+              <select name="kind"><option value="receipt">Stock receipt</option><option value="opening">Opening stock</option></select>
+            </label>
+            <label><span>Stock reference</span><input name="reference" maxlength="100" required /></label>
+            <div id="pilot-stock-tags"></div>
+            <button id="pilot-stock-add" class="secondary" type="button">Add another tag</button>
+            <button class="primary" type="submit">Post stock intake</button>
+          </fieldset>
+        </form>
+        <button id="pilot-stock-retry" class="secondary" type="button" hidden>Retry posting</button>
+        <template id="pilot-stock-tag">
+          <fieldset class="pilot-stock-tag">
+            <legend>Tagged item</legend>
+            <label><span>Barcode</span><input name="barcode" maxlength="100" required /></label>
+            <label><span>Item name</span><input name="itemName" maxlength="120" required /></label>
+            <label><span>Gross weight (g)</span><input name="grossUnits" inputmode="decimal" required /></label>
+            <label><span>Stone weight (g)</span><input name="stoneUnits" inputmode="decimal" value="0" required /></label>
+            <label><span>Metal rate (₹/g), blank for shared rate</span><input name="ratePaise" inputmode="decimal" /></label>
+            <label><span>Value addition (%)</span><input name="vaBasisPoints" inputmode="decimal" value="0" required /></label>
+            <label><span>Stone charge (₹)</span><input name="stoneChargePaise" inputmode="decimal" value="0" required /></label>
+            <label><span>Tax (%)</span><input name="taxBasisPoints" inputmode="decimal" required /></label>
+            <label><span>Cess (%)</span><input name="cessBasisPoints" inputmode="decimal" value="0" required /></label>
+            <button class="secondary" type="button" data-remove-tag>Remove tag</button>
+          </fieldset>
+        </template>
+        <section aria-labelledby="pilot-work-title">
+          <h3 id="pilot-work-title">Tagged Work Orders</h3>
+          <form id="pilot-stock-work">
+            <label><span>Action</span><select name="action">
+              <option value="issue">Issue whole tags</option>
+              <option value="return">Return whole tags</option>
+              <option value="open">Reopen order</option>
+            </select></label>
+            <label><span>Work order ID</span><input name="order" maxlength="64" required /></label>
+            <div id="pilot-stock-issue-fields">
+              <label><span>Work type</span><select name="kind"><option value="sample">Sample</option><option value="polishing">Polishing</option></select></label>
+              <label><span>Party</span><input name="party" maxlength="120" /></label>
+            </div>
+            <label id="pilot-stock-return-id" hidden><span>Return ID</span><input name="returnId" maxlength="64" /></label>
+            <label id="pilot-stock-work-barcodes"><span>Type barcodes, one per line</span><textarea name="barcodes" rows="3"></textarea></label>
+            <button class="secondary" type="submit">Continue</button>
+          </form>
+          <p id="pilot-stock-work-summary" role="status"></p>
+        </section>
+        <section aria-labelledby="pilot-reconciliation-title">
+          <h3 id="pilot-reconciliation-title">Pilot Reconciliation</h3>
+          <button class="secondary" id="pilot-stock-reconcile" type="button">Load totals</button>
+          <ul id="pilot-stock-reconciliation"></ul>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

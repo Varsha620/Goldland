@@ -38,7 +38,7 @@ function barcodeModule() {
     ? `<button class="primary" data-action="open-stock">Create Barcode</button>`
     : barcodeView === "Barcode Printing"
       ? `<button class="primary" data-action="print-page">Print Barcodes</button>`
-      : `<label class="command"><span>Find</span><input placeholder="Scan or enter barcode..." /></label>`;
+      : `<label class="command"><span>Find</span><input placeholder="Enter barcode" /></label>`;
   return `${moduleSwitcher("Barcode", BARCODE_ITEMS, barcodeView, "data-barcode-section")}
     <section class="panel">
       <div class="panel-head"><div><h2>${escapeHtml(barcodeView)}</h2><p>${escapeHtml(descriptions[barcodeView])}</p></div><div class="panel-actions">${controls}</div></div>
@@ -55,10 +55,13 @@ function barcodeListScreen() {
  return `${moduleSwitcher('Barcode',BARCODE_ITEMS,barcodeView,'data-barcode-section')}<section class="be-window bl-window" aria-label="Barcode List"><header class="bl-title">Barcode List</header>${barcodePrintState?barcodePrintingDialog():''}<div class="bl-top"><div class="bl-item-grid"><table><thead><tr>${['Item_Name','ID','Category','Type'].map(label=>`<th>${label}</th>`).join('')}</tr></thead><tbody>${items.map(row=>`<tr tabindex="0" data-bl-item="${escapeHtml(row.itemId)}" class="${row.itemId===selectedBarcodeListItem?'selected':''}" aria-selected="${row.itemId===selectedBarcodeListItem}"><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.itemId)}</td><td>${escapeHtml(row.category)}</td><td>${escapeHtml(row.type)}</td></tr>`).join('')}</tbody></table></div><div class="bl-net"><label class="be-field"><span>Net Weight</span><output>${net.toFixed(3)}</output></label></div><div class="bl-filters"><label><span>Item Type</span><select data-bl-filter="category"><option value="">All types</option>${[...new Set(items.map(row=>row.category))].filter(Boolean).map(category=>`<option ${barcodeListCategory===category?'selected':''}>${escapeHtml(category)}</option>`).join('')}</select></label><label><span>Item Code</span><input data-bl-filter="query" value="${escapeHtml(barcodeListFilter.value)}" placeholder="Item code or barcode" /></label><label><span>Item Name</span><input readonly value="${escapeHtml(barcodeListViewAll?'All items':item?.name||'')}" /></label><div><button data-bl-action="show">Show</button><button data-bl-action="print">Print</button></div></div></div><div class="bl-options"><label class="be-check"><input type="checkbox" data-bl-all ${barcodeListViewAll?'checked':''}>View All Barcode</label><label class="be-check"><input type="checkbox" data-bl-refresh ${barcodeListRefresh?'checked':''}>Refresh Data</label><span>${rows.length} records · ${selected.length} selected</span></div><div class="bl-grid" tabindex="0" role="region" aria-label="Barcode list details"><table><colgroup>${barcodeListColumns.map(([key])=>`<col style="width:${key==='remove'||key==='pick'?32:key==='name'?140:key==='description'?130:105}px">`).join('')}</colgroup><thead><tr>${barcodeListColumns.map(([,label])=>`<th>${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${barcodeListColumns.map(([key])=>`<td>${key==='remove'?`<button data-bl-remove="${escapeHtml(row.barcode)}" aria-label="Remove ${escapeHtml(row.barcode)}" ${row.sourceEntryId?'':'disabled title="Reference record: edit its source entry"'}>×</button>`:key==='pick'?`<input type="checkbox" aria-label="Select ${escapeHtml(row.barcode)}" data-bl-pick="${escapeHtml(row.barcode)}" ${selected.includes(row.barcode)?'checked':''}>`:barcodeListCell(row,key)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="30">No barcode records match the selected filters.</td></tr>'}</tbody></table></div></section>`;
 }
 
-function stockRegisterScreen() {
+function stockRegisterScreen(rows = state.stock) {
+  const lookup = sharedWorkspace ? sharedBarcodeQuery.trim().toUpperCase() : "";
+  if (lookup) rows = rows.filter((row) => row.barcode === lookup);
   const columns=['Item Name','Barcode','Purity','HUID/BIS','Qty','Opening (g)','Addition (g)','Deduction (g)','Closing (g)','Gross (g)','Stone (g)','Net (g)','Location','Status'];
-  const weight=value=>Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:3,maximumFractionDigits:3});
-  return `<section class="panel stock-register-panel" aria-label="Stock Register"><header class="stock-register-heading"><h2>Stock Register</h2><span>${state.stock.length} records</span></header><div class="stock-register-table-wrap" tabindex="0" role="region" aria-label="Stock balances"><table class="stock-register-table"><colgroup>${[128,160,52,98,40,70,70,70,70,70,70,70,110,90].map(width=>`<col style="width:${width}px">`).join('')}</colgroup><thead><tr>${columns.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${state.stock.map(item=>{
+  const digits = sharedWorkspace ? 4 : 3;
+  const weight=value=>Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+  return `<section class="panel stock-register-panel" aria-label="Stock Register"><header class="stock-register-heading"><h2>Stock Register</h2><span>${rows.length} records</span></header><div class="stock-register-table-wrap" tabindex="0" role="region" aria-label="Stock balances"><table class="stock-register-table"><colgroup>${[128,160,52,98,40,70,70,70,70,70,70,70,110,90].map(width=>`<col style="width:${width}px">`).join('')}</colgroup><thead><tr>${columns.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(item=>{
     const status=String(item.status||'Available');
     const statusClass=/sold|returned|out/i.test(status)?'stock-status-out':/review|low/i.test(status)?'stock-status-review':'stock-status-ready';
     return `<tr><td>${escapeHtml(item.item||item.itemName||'—')}</td><td class="stock-barcode">${escapeHtml(item.barcode||'—')}</td><td>${escapeHtml(item.purity||'—')}</td><td>${escapeHtml(item.huid||item.bisUid||'—')}</td><td class="stock-number">${Number(item.qty??item.nos??0).toLocaleString('en-IN')}</td>${[item.opening,item.addition,item.deduction,item.closing,item.gross,item.stone,item.net??item.closing].map(value=>`<td class="stock-number">${weight(value)}</td>`).join('')}<td>${escapeHtml(item.stockLocation||"Main Stock")}</td><td><span class="stock-status ${statusClass}">${escapeHtml(status)}</span></td></tr>`;
@@ -185,12 +188,12 @@ function stockAdjustmentHeader(record) {
   return `
     <div class="transaction-entry-header stock-adjustment-header">
       <div class="stock-adjustment-left">
-        <label class="classic-field split-field stock-adjustment-line"><span>Entry No, Ref No</span><span class="field-pair"><input class="classic-input" data-stock-adjust-field="entryNo" value="${record.entryNo}" /><input class="classic-input" data-stock-adjust-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field stock-adjustment-line"><span>Date, Time</span><span class="field-pair"><input class="classic-input" data-stock-adjust-field="date" value="${record.date}" /><input class="classic-input" data-stock-adjust-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field stock-adjustment-line"><span>Entry No, Ref No</span><span class="field-pair"><input class="classic-input" data-stock-adjust-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input class="classic-input" data-stock-adjust-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field stock-adjustment-line"><span>Date, Time</span><span class="field-pair"><input class="classic-input" data-stock-adjust-field="date" value="${escapeHtml(record.date)}" /><input class="classic-input" data-stock-adjust-field="time" value="${escapeHtml(record.time)}" /></span></label>
       </div>
       <div class="stock-adjustment-right">
         <label class="classic-field split-field stock-adjustment-line"><span>Prepared By</span><span class="field-pair staff-pair"><input class="classic-code" value="${staffCodeForName(record.preparedBy)}" readonly />${employeeDropdown("preparedBy", record.preparedBy, "data-stock-adjust-field")}</span></label>
-        <label class="classic-field stock-adjustment-line reason-line"><span>Reason</span><textarea class="classic-input reason-box" data-stock-adjust-field="reason">${record.reason}</textarea></label>
+        <label class="classic-field stock-adjustment-line reason-line"><span>Reason</span><textarea class="classic-input reason-box" data-stock-adjust-field="reason">${escapeHtml(record.reason)}</textarea></label>
       </div>
     </div>
   `;
@@ -232,9 +235,9 @@ function stockAdjustmentRow(line, index) {
   return [
     index + 1,
     `<button class="grid-delete" data-action="delete-stock-adjustment-line" data-index="${index}">x</button>`,
-    line.type,
-    line.barcode,
-    line.itemName,
+    escapeHtml(line.type),
+    escapeHtml(line.barcode),
+    escapeHtml(line.itemName),
     numericValue(line.nos, 0),
     grams(line.gross),
     grams(line.stone),
