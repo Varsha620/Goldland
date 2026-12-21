@@ -63,8 +63,9 @@ function stockRegisterScreen(rows = state.stock) {
   const weight=value=>Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:digits,maximumFractionDigits:digits});
   return `<section class="panel stock-register-panel" aria-label="Stock Register"><header class="stock-register-heading"><h2>Stock Register</h2><span>${rows.length} records</span></header><div class="stock-register-table-wrap" tabindex="0" role="region" aria-label="Stock balances"><table class="stock-register-table"><colgroup>${[128,160,52,98,40,70,70,70,70,70,70,70,110,90].map(width=>`<col style="width:${width}px">`).join('')}</colgroup><thead><tr>${columns.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(item=>{
     const status=String(item.status||'Available');
-    const statusClass=/sold|returned|out/i.test(status)?'stock-status-out':/review|low/i.test(status)?'stock-status-review':'stock-status-ready';
-    return `<tr><td>${escapeHtml(item.item||item.itemName||'—')}</td><td class="stock-barcode">${escapeHtml(item.barcode||'—')}</td><td>${escapeHtml(item.purity||'—')}</td><td>${escapeHtml(item.huid||item.bisUid||'—')}</td><td class="stock-number">${Number(item.qty??item.nos??0).toLocaleString('en-IN')}</td>${[item.opening,item.addition,item.deduction,item.closing,item.gross,item.stone,item.net??item.closing].map(value=>`<td class="stock-number">${weight(value)}</td>`).join('')}<td>${escapeHtml(item.stockLocation||"Main Stock")}</td><td><span class="stock-status ${statusClass}">${escapeHtml(status)}</span></td></tr>`;
+    const statusClass=/sold|returned|out|reversed/i.test(status)?'stock-status-out':/review|low/i.test(status)?'stock-status-review':'stock-status-ready';
+    const itemLabel = (item.item || item.itemName || "—") + (item.diamond ? ` · ${item.carats} ct / ${item.pieces} pcs` : "");
+    return `<tr><td>${escapeHtml(itemLabel)}</td><td class="stock-barcode">${escapeHtml(item.barcode||'—')}</td><td>${escapeHtml(item.purity||'—')}</td><td>${escapeHtml(item.huid||item.bisUid||'—')}</td><td class="stock-number">${Number(item.qty??item.nos??0).toLocaleString('en-IN')}</td>${[item.opening,item.addition,item.deduction,item.closing,item.gross,item.stone,item.net??item.closing].map(value=>`<td class="stock-number">${weight(value)}</td>`).join('')}<td>${escapeHtml(item.stockLocation||"Main Stock")}</td><td><span class="stock-status ${statusClass}">${escapeHtml(status)}</span></td></tr>`;
   }).join('')||`<tr><td colspan="14" class="stock-register-empty">No stock records yet.</td></tr>`}</tbody></table></div></section>`;
 }
 
@@ -103,6 +104,9 @@ function openOpeningStockEntry() {
   openingStockDraft = normalizeOpeningStockEntry(
     openingStockDraft || state.openingStockEntries?.[0] || defaultOpeningStockEntry()
   );
+  if (sharedWorkspace && loadedOpeningDate !== openingStockDraft.openingDate && sharedStaff?.role === "admin") {
+    return sharedOpeningStockAction("show-opening-stock");
+  }
   render();
 }
 
@@ -287,14 +291,14 @@ function goldDepositHeader(record, isWithdrawal) {
   return `
     <div class="transaction-entry-header gold-deposit-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input ${attr}="entryNo" value="${record.entryNo}" /><input ${attr}="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" ${attr}="date" value="${toDateInputValue(record.date)}" /><input ${attr}="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input ${attr}="entryNo" value="${escapeHtml(record.entryNo)}" /><input ${attr}="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" ${attr}="date" value="${toDateInputValue(record.date)}" /><input ${attr}="time" value="${escapeHtml(record.time)}" /></span></label>
       </div>
       <div class="classic-fields middle">
         <label class="checkbox-line gold-by-amount"><input type="checkbox" ${record.byAmount ? "checked" : ""} ${attr}="byAmount" /> <strong>By Amount</strong></label>
       </div>
       <div class="classic-fields right">
-        <label class="classic-field"><span>Party Name</span><input ${attr}="partyName" value="${record.partyName}" /></label>
+        <label class="classic-field"><span>Party Name</span><input ${attr}="partyName" value="${escapeHtml(record.partyName)}" /></label>
         <label class="classic-field"><span>Prepared By</span>${employeeDropdown("preparedBy", record.preparedBy, attr)}</label>
       </div>
     </div>
@@ -328,8 +332,8 @@ function goldDepositColumns() {
 function goldDepositRow(line, index) {
   return [
     index + 1,
-    line.itemId,
-    line.itemName,
+    escapeHtml(line.itemId),
+    escapeHtml(line.itemName),
     grams(line.gross),
     grams(line.stone),
     numericValue(line.mudless, 2),
@@ -346,7 +350,7 @@ function goldDepositBottom(record, totals) {
   const attr = record.type === "Withdrawal" ? "data-gold-withdrawal-field" : "data-gold-deposit-field";
   return `
     <div class="gold-deposit-bottom">
-      <label class="classic-field remarks-line"><span>Remarks</span><input ${attr}="remarks" value="${record.remarks}" /></label>
+      <label class="classic-field remarks-line"><span>Remarks</span><input ${attr}="remarks" value="${escapeHtml(record.remarks)}" /></label>
       <label class="classic-field compact-date"><span>Due Date</span><input type="date" ${attr}="dueDate" value="${toDateInputValue(record.dueDate)}" /></label>
       <div class="gold-deposit-readouts">
         <span>Balance Weight/Amount</span>

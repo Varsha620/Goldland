@@ -2578,6 +2578,19 @@ let pilotSnapshot = { revision: 0, data: masterData };
 let pilotStock = [];
 let pilotSales = [];
 let pilotPurchase;
+let pilotDirectPurchase;
+let pilotDirectReturn;
+const pilotDiamond = new Map();
+let pilotJournal;
+let pilotTransfer;
+const pilotGoldEntries = new Map();
+const pilotWorkEntries = new Map();
+let pilotOpening;
+let pilotBarcodeEdit = {
+  barcode: "PILOT-123", itemId: "SHARED-RING", itemName: "Shared Gold Ring", qty: 1, gross: 2.0001,
+  stone: 0.25, available: true, revision: "", correction: "", itemType: "Ormt", stoneMode: "Amt",
+  description: "", bisUid: "", smith: "", barSlno: "", model: "", size: ""
+};
 const sharedContext = vm.createContext({
   ...invoiceCalculations, renderInvoiceCopy, structuredClone, crypto: webcrypto,
   document: { ...documentStub, getElementById: (id) => id === "shared-workspace" || id === "app" ? sharedApp : null },
@@ -2591,24 +2604,107 @@ const sharedContext = vm.createContext({
     if (path === "/api/staff/session") return { ok: true, json: async () => ({ staff: { role: "admin", username: "manager" } }) };
     if (path === "/api/pilot/customers") return { ok: true, json: async () => ({ customers: [{ type: "Customer", customerCode: "C1", name: "Sample Customer" }] }) };
     if (path === "/api/pilot/sales" && !body) return { ok: true, json: async () => ({ sales: pilotSales }) };
-    if (path === "/api/pilot/sale-preview") return { ok: true, json: async () => ({ preview: { totalPaise: 200000, quote: "quote" } }) };
+    if (path === "/api/pilot/sale-preview") return { ok: true, json: async () => ({ preview: {
+      totalPaise: 200000, quote: "quote", lines: body.barcodes.map((barcode) =>
+        ({ barcode, qty: pilotStock.find((row) => row.barcode === barcode)?.qty ?? 1 }))
+    } }) };
     if (path === "/api/pilot/sales" && body) {
+      if (body.originalSaleId) {
+        const source = pilotSales.find(({ id }) => id === body.originalSaleId);
+        const returnLines = source.lines.filter(({ barcode }) => body.returnBarcodes.includes(barcode));
+        const totalPaise = -returnLines.reduce((sum, { amount }) => sum + amount * 100, 0);
+        const sale = { id: body.id, originalSaleId: source.id, returnLines, lines: [], customer: source.customer,
+          postedAt: source.postedAt, postedBy: "manager", totalPaise,
+          payment: { receivedPaise: 0, balancePaise: -totalPaise, refundPaise: -totalPaise } };
+        pilotSales.unshift(sale);
+        return { ok: true, json: async () => ({ sale }) };
+      }
       pilotSales = [{ id: body.id, postedAt: "2026-12-09T12:00:00Z", postedBy: "manager",
         customer: { id: "C1", name: "Sample Customer" }, discountPaise: 10000, totalPaise: 190000,
         payment: { receivedPaise: 125000, balancePaise: 65000, breakup: body.payment },
-        lines: [{ barcode: body.barcodes[0], itemName: "Shared Gold Ring", qty: 1, gross: 2.0001,
+        lines: [{ barcode: body.barcodes[0], itemName: "Shared Gold Ring", qty: 2, gross: 2.0001,
           stone: 0.25, net: 1.7501, amount: 2000, rate: 1000, tax: 0 }] }];
       return { ok: true, json: async () => ({ sale: pilotSales[0] }) };
     }
     if (path === "/api/pilot/purchases" && body) {
+      if (body.kind === "direct") {
+        pilotDirectPurchase = { ...body, supplier: "Sample Supplier", lines: body.lines.map((line) => ({ ...line, barcode: "DIRECT-TAG" })) };
+        return { ok: true, json: async () => ({ purchase: pilotDirectPurchase }) };
+      }
       pilotPurchase = { ...body, postedAt: "2026-12-09T12:00:00Z", supplier: "Sample Supplier" };
       return { ok: true, json: async () => ({ purchase: pilotPurchase }) };
+    }
+    if (path === "/api/pilot/stock-documents/direct-purchase-return" && body) {
+      pilotDirectReturn = { ...body, supplier: "Sample Supplier" };
+      return { ok: true, json: async () => ({ document: pilotDirectReturn }) };
+    }
+    if (path.startsWith("/api/pilot/diamond-purchases/") && body) {
+      const kind = path.split("/").at(-1);
+      const diamond = { ...body, header: { ...body.header, supplierSmith: "Sample Supplier" },
+        ornamentLines: body.ornaments, diamondLines: body.stones };
+      if (kind === "sale") {
+        diamond.lines = body.ornaments;
+        diamond.financials = { salesTotal: 500, gstAmount: 15, billAmount: 515, cash: 100, balance: 415 };
+      }
+      if (kind === "sale-return") {
+        diamond.financials = { billAmount: 500, gst: 15, invoiceTotal: 515, cashPayment: 100, balance: 415 };
+      }
+      pilotDiamond.set(kind, diamond);
+      return { ok: true, json: async () => ({ document: diamond }) };
+    }
+    if (path.startsWith("/api/pilot/diamond-purchases/sale/")) {
+      return { ok: true, json: async () => ({ document: pilotDiamond.get("sale") }) };
+    }
+    if (path.startsWith("/api/pilot/diamond-purchases/sale-return/")) {
+      return { ok: true, json: async () => ({ document: pilotDiamond.get("sale-return") }) };
+    }
+    if (path === "/api/pilot/journal" && body) {
+      pilotJournal = body;
+      return { ok: true, json: async () => ({ journal: body }) };
+    }
+    if (path === "/api/pilot/stock-documents/item-transfer" && body) {
+      pilotTransfer = body;
+      return { ok: true, json: async () => ({ document: { ...body, kind: "item-transfer" } }) };
+    }
+    if (/\/stock-documents\/gold-(deposit|withdrawal)$/.test(path)) {
+      const kind = path.split("/").at(-1);
+      const entryNo = kind === "gold-deposit" ? "GD00001" : "GW00001";
+      if (!body) return { ok: true, json: async () => ({ documents: [], nextEntryNo: entryNo }) };
+      pilotGoldEntries.set(kind, body);
+      return { ok: true, json: async () => ({ document: { ...body, kind, header: { ...body.header, entryNo },
+        balance: { partyWeight: 4.5, amount: 450 } } }) };
+    }
+    if (/\/stock-documents\/(sample-issue|sample-return|polishing-work)$/.test(path)) {
+      const kind = path.split("/").at(-1);
+      if (!body) return { ok: true, json: async () => ({ documents: [], nextEntryNo: "QA00001", pendingTags: [] }) };
+      pilotWorkEntries.set(kind, body);
+      return { ok: true, json: async () => ({ document: { ...body, kind, header: { ...body.header, entryNo: "QA00001" },
+        orders: [{ reconciliation: { pending: { count: 1, netUnits: 23000 } } }] } }) };
+    }
+    if (path === "/api/pilot/barcode-edit?barcode=PILOT-123") {
+      return { ok: true, json: async () => ({ edit: pilotBarcodeEdit }) };
+    }
+    if (path === "/api/pilot/stock-documents/barcode-edit" && body) {
+      const [line] = body.lines;
+      pilotBarcodeEdit = { ...pilotBarcodeEdit, ...line.details, gross: line.gross, stone: line.stone, revision: body.id };
+      return { ok: true, json: async () => ({ document: body }) };
     }
     if (path === "/api/pilot/masters") {
       if (body) pilotSnapshot = { revision: body.revision + 1, data: body.data };
       return { ok: true, json: async () => pilotSnapshot };
     }
     if (path === "/api/pilot/stock-register") return { ok: true, json: async () => ({ stock: pilotStock }) };
+    if (path === "/api/pilot/cash-ledger") return { ok: true, json: async () => ({ rows: [
+      { date: "2026-12-10", reference: "dmd-receipt", particular: "Diamond receipt", debitPaise: 15025, creditPaise: 0 },
+      { date: "2026-12-11", reference: "dmd-refund", particular: "Diamond refund", debitPaise: 0, creditPaise: 5025 }
+    ] }) };
+    if (path.startsWith("/api/pilot/opening-stock?date=")) {
+      return { ok: true, json: async () => ({ opening: pilotOpening }) };
+    }
+    if (path === "/api/pilot/opening-stock" && body) {
+      pilotOpening = { ...body, revision: body.revision + 1, lines: body.lines.map(invoiceCalculations.calculateOpeningStockLine) };
+      return { ok: true, json: async () => ({ opening: pilotOpening }) };
+    }
     if (path === "/api/pilot/stock-history?barcode=pilot-123") {
       return { ok: true, json: async () => ({ history: [{
         id: "receipt-test", kind: "receipt", at: "2026-12-10T12:00:00.000Z", by: "test-admin",
@@ -2617,7 +2713,7 @@ const sharedContext = vm.createContext({
     }
     if (path === "/api/pilot/stock-intakes") {
       const tag = body.tags[0];
-      pilotStock = [{ barcode: tag.barcode, itemName: tag.itemName, gross: tag.grossUnits / 10000, stone: tag.stoneUnits / 10000 }];
+      pilotStock = [{ barcode: tag.barcode, itemName: tag.itemName, qty: tag.qty, gross: tag.grossUnits / 10000, stone: tag.stoneUnits / 10000 }];
       return { ok: true, json: async () => ({ intake: { tags: body.tags } }) };
     }
     throw new Error("Unexpected request " + path);
@@ -2634,10 +2730,11 @@ await vm.runInContext(`formHandlers.itemMaster({ preventDefault() {}, currentTar
 assert.equal(pilotSnapshot.data.itemMasters[0].itemName, "Shared Gold Ring");
 await vm.runInContext('refreshSharedWorkspace("Barcode")', sharedContext);
 assert.match(sharedApp.innerHTML, /<option value="SHARED-RING">Shared Gold Ring/);
-await vm.runInContext(`barcodeEntryLine = { barcode: "PILOT-123", itemId: "SHARED-RING", itemName: "Shared Gold Ring", gross: 2.0001, stone: 0.25, qty: 1, itemType: "Ormt" };
+await vm.runInContext(`barcodeEntryLine = { barcode: "PILOT-123", itemId: "SHARED-RING", itemName: "Shared Gold Ring", gross: 2.0001, stone: 0.25, qty: 2, itemType: "Ormt" };
 barcodeEntryCommand("save");`, sharedContext);
 const sharedReceipt = pilotCalls.find(({ path }) => path === "/api/pilot/stock-intakes");
 assert.equal(sharedReceipt.body.tags[0].grossUnits, 20001);
+assert.equal(sharedReceipt.body.tags[0].qty, 2);
 assert.equal(sharedReceipt.body.tags[0].details.itemId, "SHARED-RING");
 await vm.runInContext('sharedBarcodeQuery = "pilot-123"; refreshSharedWorkspace("Stock");', sharedContext);
 assert.match(sharedApp.innerHTML, /Shared Gold Ring/);
@@ -2645,7 +2742,7 @@ assert.match(sharedApp.innerHTML, /2\.0001/);
 assert.match(sharedApp.innerHTML, /aria-label="Barcode history"/);
 await vm.runInContext('refreshSharedWorkspace("Sales")', sharedContext);
 assert.match(sharedApp.innerHTML, /Save \(F9\)/);
-await vm.runInContext(`state.bills[0].sections.sales = [{ barcode: "PILOT-123", qty: 1, amount: 2000, itemName: "Shared Gold Ring" }];
+await vm.runInContext(`state.bills[0].sections.sales = [{ barcode: "PILOT-123", qty: 2, amount: 2000, itemName: "Shared Gold Ring" }];
 state.bills[0].customerId = "C1";
 state.bills[0].totals.flatDiscount = 100;
 state.bills[0].paymentBreakup = { cash: 500, card: 750 };
@@ -2656,6 +2753,15 @@ assert.equal(sharedSale.body.discountPaise, 10000);
 await vm.runInContext('refreshSharedWorkspace("Sales")', sharedContext);
 assert.match(sharedApp.innerHTML, /Sample Customer/);
 assert.equal(vm.runInContext("state.bills[0].amount", sharedContext), 1900);
+await vm.runInContext('salesView = "Sales Return"; refreshSharedWorkspace("Sales");', sharedContext);
+assert.match(sharedApp.innerHTML, /Pick From Sales/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+sharedContext.saleToReturn = pilotSales[0].id;
+await vm.runInContext('pickSharedReturnSource(saleToReturn); handleAction("save-current-bill");', sharedContext);
+const sharedReturn = pilotCalls.find(({ path, body }) => path === "/api/pilot/sales" && body?.originalSaleId);
+assert.equal(sharedReturn.body.originalSaleId, sharedContext.saleToReturn);
+assert.deepEqual(sharedReturn.body.returnBarcodes, ["PILOT-123"]);
+assert.equal(vm.runInContext("state.bills[0].amount", sharedContext), -2000);
 await vm.runInContext('refreshSharedWorkspace("Purchase")', sharedContext);
 assert.match(sharedApp.innerHTML, /Purchase Invoice/);
 assert.match(sharedApp.innerHTML, /data-line-field="barcode"/);
@@ -2663,4 +2769,161 @@ await vm.runInContext(`sharedPurchaseDraft.customerId = "SUP1";
 sharedPurchaseDraft.sections.exchange = [{ barcode: "PUR-1", qty: 1, gross: 2, stone: 0, rate: 1000, itemName: "Shared Gold Ring" }];
 handleAction("save-current-bill");`, sharedContext);
 assert.equal(pilotPurchase.lines[0].barcode, "PUR-1");
+await vm.runInContext('accountView = "Journal Voucher"; refreshSharedWorkspace("Accounts");', sharedContext);
+assert.match(sharedApp.innerHTML, /journal-voucher-shell/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+await vm.runInContext(`journalVoucherDraft = normalizeJournalVoucher({ id: "test-journal", date: "2026-12-17",
+  voucherNo: "JV-TEST", narration: "Shared entry", lines: [
+    { accountId: "A", accountHead: "Cash", debit: 250.35 },
+    { accountId: "B", accountHead: "Sales", credit: 250.35 }
+  ] }); handleAction("save-journal-voucher");`, sharedContext);
+assert.deepEqual(pilotJournal.lines, [
+  { account: "Cash", debitPaise: 25035, creditPaise: 0 },
+  { account: "Sales", debitPaise: 0, creditPaise: 25035 }
+]);
+assert.equal(pilotJournal.details.narration, "Shared entry");
+assert.match(sharedApp.innerHTML, /Shared journal voucher saved/);
+await vm.runInContext('stockView = "Item Transfer"; refreshSharedWorkspace("Stock");', sharedContext);
+assert.match(sharedApp.innerHTML, /item-transfer-detail-window/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+await vm.runInContext(`itemTransferDraft.stockLocation = "Showcase";
+itemTransferDraft.lines = [{ barcode: "PILOT-123", mode: "OUT", qty: 1, gross: 2.0001, stone: 0.25 }];
+handleAction("transfer-save");`, sharedContext);
+assert.equal(pilotTransfer.header.stockLocation, "Showcase");
+assert.deepEqual(pilotTransfer.lines, [{ barcode: "PILOT-123", mode: "OUT", qty: 1, gross: 2.0001, stone: 0.25 }]);
+assert.match(sharedApp.innerHTML, /Shared document/);
+await vm.runInContext('barcodeView = "Barcode Edit"; refreshSharedWorkspace("Barcode");', sharedContext);
+assert.match(sharedApp.innerHTML, /aria-label="Barcode Edit"/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+await vm.runInContext('barcodeItemEditInput = "PILOT-123"; sharedBarcodeEditAction("show");', sharedContext);
+await vm.runInContext('barcodeItemEditDraft.gross = 2.0101; sharedBarcodeEditAction("update");', sharedContext);
+assert.equal(pilotBarcodeEdit.gross, 2.0101);
+assert.match(sharedApp.innerHTML, /Barcode PILOT-123 updated/);
+await vm.runInContext("openOpeningStockEntry()", sharedContext);
+assert.match(sharedApp.innerHTML, /opening-stock-shell/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+await vm.runInContext(`updateOpeningStockLine(0, "weight", "12.5");
+updateOpeningStockLine(0, "stone", "0.5");
+updateOpeningStockLine(0, "rate", "1500");
+updateOpeningStockLine(0, "percent", "91.6");
+handleAction("save-opening-stock");`, sharedContext);
+assert.equal(pilotOpening.lines[0].amount, 18000);
+await vm.runInContext('handleAction("show-opening-stock")', sharedContext);
+assert.match(sharedApp.innerHTML, /Shared opening balances loaded/);
+await vm.runInContext('purchaseView = "Direct Purchase"; refreshSharedWorkspace("Purchase");', sharedContext);
+assert.match(sharedApp.innerHTML, /direct-purchase-shell/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+await vm.runInContext(`state.directPurchases[0].partyId = "SUP1";
+state.directPurchases[0].lines = [normalizeDirectPurchaseLine({ itemName: "Direct ring", gross: 2, rate: 1000 })];
+handleAction("save-current-bill");`, sharedContext);
+assert.equal(pilotDirectPurchase.lines[0].barcode, "DIRECT-TAG");
+assert.match(sharedApp.innerHTML, /DIRECT-TAG/);
+await vm.runInContext('purchaseView = "Direct Purchase Return"; refreshSharedWorkspace("Purchase");', sharedContext);
+assert.match(sharedApp.innerHTML, /direct-purchase-return-shell/);
+await vm.runInContext(`state.directPurchaseReturns[0].partyId = "SUP1";
+state.directPurchaseReturns[0].lines = [normalizeDirectPurchaseLine({ barcode: "DIRECT-TAG", itemName: "Direct ring", gross: 2, rate: 1000 })];
+handleAction("save-current-bill");`, sharedContext);
+assert.equal(pilotDirectReturn.lines[0].barcode, "DIRECT-TAG");
+for (const [view, kind, collection] of [
+  ["Diamond Purchase", "diamond", "diamondPurchases"],
+  ["Diamond Purchase Return", "diamond-return", "diamondPurchaseReturns"],
+  ["DMD Stone Purchase", "stone", "dmdStonePurchases"]
+]) {
+  sharedContext.testDiamondView = view;
+  sharedContext.testDiamondCollection = collection;
+  sharedContext.testDiamondKind = kind;
+  await vm.runInContext('purchaseView = testDiamondView; refreshSharedWorkspace("Purchase");', sharedContext);
+  assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+  await vm.runInContext(`
+    state[testDiamondCollection][0].partyId = "SUP1";
+    var fixtureStone = { barcode: "DMD-UI", ct: "Ct", pcs: 2, nos: 1, caratCent: 0.5, purchaseRate: 1000 };
+    if (testDiamondKind === "stone") state[testDiamondCollection][0].lines = [fixtureStone];
+    else state[testDiamondCollection][0].diamondLines = [fixtureStone];
+    handleAction(testDiamondKind === "stone" ? "save-dmd-stone-purchase" : "save-current-bill");
+  `, sharedContext);
+  assert.equal(pilotDiamond.get(kind).stones[0].pcs, 2);
+  assert.match(sharedApp.innerHTML, /Shared document/);
+}
+await vm.runInContext('salesView = "DMD Sales WholeSales"; refreshSharedWorkspace("Sales");', sharedContext);
+assert.match(sharedApp.innerHTML, /dmd-wholesale-shell/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+await vm.runInContext(`
+  state.dmdWholesales[0].cash = 100;
+  state.dmdWholesales[0].lines = [normalizeDmdReturnLine({
+    barcode: "DMD-UI", qty: 1, diamondWtCent: 50, crtCentRate: 10
+  })];
+  handleAction("save-dmd-wholesale");
+`, sharedContext);
+assert.equal(pilotDiamond.get("sale").ornaments[0].barcode, "DMD-UI");
+assert.match(sharedApp.innerHTML, /Shared diamond sale/);
+await vm.runInContext('sharedDiamondSaleAction("open", state.dmdWholesales[0].id);', sharedContext);
+assert.equal(vm.runInContext('state.dmdWholesales[0].sharedFinancials.balance', sharedContext), 415);
+assert.match(vm.runInContext('invoicePreview(state.dmdWholesales[0])', sharedContext), /Balance<\/span>\s*<strong>Rs\.415<\/strong>/);
+await vm.runInContext('salesView = "DMD Return/DMD OP"; refreshSharedWorkspace("Sales");', sharedContext);
+assert.match(sharedApp.innerHTML, /dmd-return-shell/);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+await vm.runInContext(`
+  state.dmdReturns[0].invoiceNo = state.dmdWholesales[0].id;
+  state.dmdReturns[0].cashPayment = 100;
+  state.dmdReturns[0].ornamentLines = [normalizeDmdWholesaleLine({
+    itemId: "DMD-UI", barcode: "DMD-UI", gross: 0, dmdWgt: 50, stnSPrice: 10
+  }, { returnMode: true, returnType: "Sales Return" })];
+  handleAction("save-dmd-return");
+`, sharedContext);
+assert.equal(pilotDiamond.get("sale-return").ornaments[0].barcode, "DMD-UI");
+assert.equal(pilotDiamond.get("sale-return").header.cashPayment, 100);
+assert.match(sharedApp.innerHTML, /Shared diamond return/);
+await vm.runInContext('sharedDiamondSaleAction("open", state.dmdReturns[0].id);', sharedContext);
+const dmdReturnCopy = vm.runInContext('invoicePreview(state.dmdReturns[0])', sharedContext);
+assert.match(dmdReturnCopy, /Cash Payment<\/span>\s*<strong>Rs\.100<\/strong>/);
+assert.match(dmdReturnCopy, /Balance<\/span>\s*<strong>Rs\.415<\/strong>/);
+await vm.runInContext(`
+  selectedFinancialReport = "Cash Book";
+  financialReportOptions = { ...financialReportOptions, from: "10/12/2026", to: "11/12/2026", shown: true };
+  refreshSharedWorkspace("Financial Reports");
+`, sharedContext);
+assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+assert.match(sharedApp.innerHTML, /Diamond receipt/);
+assert.match(sharedApp.innerHTML, /Diamond refund/);
+assert.equal(vm.runInContext('cashBookReportData().closing', sharedContext), 100);
+for (const [view, kind, draft] of [
+  ["Gold Deposit", "gold-deposit", "goldDepositDraft"],
+  ["Gold Withdrawal", "gold-withdrawal", "goldWithdrawalDraft"]
+]) {
+  await vm.runInContext(`stockView = ${JSON.stringify(view)}; refreshSharedWorkspace("Stock");`, sharedContext);
+  assert.match(sharedApp.innerHTML, /gold-deposit-shell/);
+  assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+  await vm.runInContext(`
+    ${draft}.partyName = "Shared customer";
+    ${draft}.lines = [normalizeGoldDepositLine({ gross: 5, touch: 90, rate: 100 })];
+    handleAction("save-${kind}");
+  `, sharedContext);
+  assert.equal(pilotGoldEntries.get(kind).lines[0].partyWeight, 4.5);
+  assert.equal(pilotGoldEntries.get(kind).header.entryNo, "");
+  assert.match(sharedApp.innerHTML, /Shared document/);
+  assert.equal(vm.runInContext(`${draft}.balanceWeight`, sharedContext), 4.5);
+}
+for (const [view, kind, draft] of [
+  ["Sample", "sample-issue", "sampleIssueDraft"],
+  ["Sample", "sample-return", "sampleReturnDraft"],
+  ["Polishing", "polishing-work", "polishingDraft"]
+]) {
+  await vm.runInContext(`
+    workOrderView = ${JSON.stringify(view)};
+    sampleWorkView = ${JSON.stringify(kind === "sample-return" ? "Sample Return" : "Sample Issue")};
+    refreshSharedWorkspace("Work Orders");
+  `, sharedContext);
+  assert.match(sharedApp.innerHTML, /sample-work-shell/);
+  assert.doesNotMatch(sharedApp.innerHTML, /Preview only/);
+  await vm.runInContext(`
+    ${draft}.jewellerName = "Sample Jeweller";
+    ${draft}.movement = "Return";
+    ${draft}.lines = [${view === "Sample" ? "normalizeSampleLine" : "normalizePolishingLine"}({
+      barcode: "PILOT-123", qty: 1, gross: 2.5, stone: 0.2, rate: 100, hmc: 10, taxPct: 3
+    })];
+    handleAction(${JSON.stringify(view === "Sample" ? `save-${kind}` : "save-polishing")});
+  `, sharedContext);
+  assert.equal(pilotWorkEntries.get(kind).lines[0].barcode, "PILOT-123");
+  assert.match(sharedApp.innerHTML, /Pending across linked issues: 1 barcode/);
+}
 console.log("Existing shared Management, Barcode Entry, Stock Register, Sales and Purchase screens passed the pilot wiring checks.");

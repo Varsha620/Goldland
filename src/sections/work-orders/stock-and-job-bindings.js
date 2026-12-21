@@ -44,6 +44,7 @@ function setupSampleScreens() {
   document.querySelectorAll("[data-sample-view]").forEach((button) => {
     button.addEventListener("click", () => {
       sampleWorkView = button.dataset.sampleView;
+      if (sharedWorkspace) return refreshSharedWorkspace("Work Orders");
       renderOperationalKeepingEntry();
     });
   });

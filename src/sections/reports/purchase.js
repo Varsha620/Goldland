@@ -659,7 +659,7 @@ function diamondPurchaseReportToolbar() {
 }
 
 function diamondPurchaseRegisterRow(bill) {
-  const totals = diamondPurchaseFinancials(bill);
+  const totals = diamondPurchaseFinancials(bill, normalizeDmdWholesaleLine);
   const billAmount = totals.ornamentAmount, diamondAmount = totals.diamondAmount;
   const addition = totals.addition, discount = totals.discount;
   const tax = dmdMoneySum([totals.gst, totals.tcs, -totals.tds]);

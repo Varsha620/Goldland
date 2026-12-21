@@ -445,6 +445,7 @@ function setupSavedLineEditing() {
 }
 
 function loadSavedLineIntoEntry(row) {
+  if (sharedWorkspace && active === "Sales" && (salesView === "Sales Return" || currentSalesRecord()?.saved || sharedSalePending)) return;
   const line = editableLineForRow(row);
   if (!line) {
     toast("Saved row not found.");
@@ -795,6 +796,7 @@ function readDmdWholesaleEntryLine(row) {
   const returnMode = Boolean(row.closest(".dmd-return-ornament"));
   const returnType = row.closest(".dmd-return-shell")?.querySelector("[data-dmd-return-field='returnType']")?.value || state.dmdReturns?.[0]?.returnType || "Sales Return";
   return normalizeDmdWholesaleLine({
+    ...(sharedWorkspace && returnMode && { barcode: readText("itemId").trim().toUpperCase() }),
     itemId: readText("itemId"),
     itemDescription: readText("itemDescription"),
     itemName: readText("itemId") || "DMD Wholesale",
@@ -852,7 +854,10 @@ function readDirectPurchaseEntryLine(row) {
   const readNumber = (field) => parseEntryNumber(row.querySelector(`[data-line-field="${field}"]`)?.value);
   const readText = (field) => row.querySelector(`[data-line-field="${field}"]`)?.value || "";
   const editedField = document.activeElement?.closest?.("[data-line-field]")?.dataset?.lineField || "";
+  const barcode = sharedWorkspace && purchaseView === "Direct Purchase Return" ?
+    (row.dataset.sharedDirectBarcode || readText("itemName").trim()) : "";
   return normalizeDirectPurchaseLine(enrichLineFromItemCatalog({
+    barcode,
     itemId: readText("itemId"),
     itemName: readText("itemName") || readText("itemId") || "Direct Purchase",
     qty: readNumber("qty") || 1,

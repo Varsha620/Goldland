@@ -27,7 +27,19 @@ function setupDmdPurchaseControls() {
       if(active!=='Sales'||salesView==='Sales Order'||!entryRow||entryRow.dataset.stockFilling)return;
       const stock=findStockByBarcode(input.value);
       input.setCustomValidity?.('');
+      if (sharedWorkspace && salesView === "DMD Sales WholeSales") {
+        if (!stock?.diamond || stock.status !== "Available") return;
+        const values = { itemDescription: stock.itemName, qty: stock.qty, gross: stock.gross };
+        if (!stock.gross) values.diamondWtCent = dmdDiamondWeightCents([{ ct: "Ct", caratCent: stock.carats }]);
+        for (const [key, value] of Object.entries(values)) {
+          const field = entryRow.querySelector(`[data-line-field="${key}"]`);
+          if (field) field.value = value;
+        }
+        updateDmdReturnPreview(entryRow, readDmdReturnEntryLine(entryRow));
+        return;
+      }
       if(!stock)return;
+      if(sharedWorkspace&&stock.diamond){input.setCustomValidity?.("Use a diamond transaction for this barcode.");return;}
       if(Number(stock.qty??stock.nos??0)<=0){input.setCustomValidity?.('This barcode is sold out.');return;}
       entryRow.dataset.stockFilling='1';
       const details = saleDetailsFromStock(stock);
@@ -57,7 +69,7 @@ function validateDmdPurchase(bill) {
   for(const key of ['addition','discount','cashPayment','gstPct','tcsPct','tdsPct']){
     const n=nonnegative(bill[key],key);if(key.endsWith('Pct')&&n>100)throw Error(key+' must be between 0 and 100.');
   }
-  const amount=dmdMoneySum([...ornaments.map(diamondPurchaseGoldAmount),...diamonds.map(line=>normalizeDmdPurchaseStoneLine(line).amount),bill.addition||0]);
+  const amount=dmdMoneySum([...ornaments.map((line)=>diamondPurchaseGoldAmount(line,normalizeDmdWholesaleLine)),...diamonds.map(line=>normalizeDmdPurchaseStoneLine(line).amount),bill.addition||0]);
   if(Number(bill.discount||0)>amount)throw Error('Discount cannot exceed the purchase amount plus additions.');
 }
 function saveDmdPurchaseStock(bill, isReturn = false) {
@@ -143,7 +155,7 @@ function setupBillAdjustmentFields() {
 function diamondPurchaseItemTotal(line, bill) {
  const linked = diamondPurchaseLinkedStones(line, bill);
  const diamondAmount = dmdMoneySum(linked.map(stone=>normalizeDmdPurchaseStoneLine(stone).amount));
- return dmdMoneySum([diamondPurchaseGoldAmount(line),diamondAmount]);
+ return dmdMoneySum([diamondPurchaseGoldAmount(line,normalizeDmdWholesaleLine),diamondAmount]);
 }
 
 function diamondPurchasePendingEntries() {
@@ -173,7 +185,7 @@ function diamondPurchaseWithPending(bill, entries) {
 function updateDiamondPurchaseInvoicePreview() {
  if (active !== 'Purchase' || purchaseView !== 'Diamond Purchase') return;
  const bill = state.diamondPurchases?.[0]; if (!bill) return;
- const totals = diamondPurchaseFinancials(diamondPurchaseWithPending(bill,diamondPurchasePendingEntries()));
+ const totals = diamondPurchaseFinancials(diamondPurchaseWithPending(bill,diamondPurchasePendingEntries()),normalizeDmdWholesaleLine);
  const values = {'Gold Amount':totals.ornamentAmount,'Diamond Amount':totals.diamondAmount,'Items Total (Gold + Diamond)':totals.billAmount,'TCS':totals.tcs,'TDS':totals.tds,'Gst':totals.gst,'Invoice Total':totals.invoiceTotal,'Balance':totals.balance};
  document.querySelectorAll('.diamond-purchase-bottom .readout').forEach(readout=>{
   const label = readout.querySelector('span')?.textContent, target = readout.querySelector('strong');

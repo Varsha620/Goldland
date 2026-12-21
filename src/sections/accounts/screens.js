@@ -1332,12 +1332,12 @@ function journalVoucherHeader(record) {
 }
 
 function journalField(field, value = "", inputType = "text") {
-  return `<input data-journal-field="${field}" type="${inputType}" value="${value ?? ""}" />`;
+  return `<input data-journal-field="${field}" type="${inputType}" value="${escapeHtml(value ?? "")}" />`;
 }
 
 function journalSelect(field, label, options, selected) {
-  const unique = [...new Set((options || []).filter(Boolean))];
-  return `<label class="classic-field"><span>${label}</span><select data-journal-field="${field}">${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${option}</option>`).join("")}</select></label>`;
+  const unique = [...new Set([...(options || []), selected].filter(Boolean))];
+  return `<label class="classic-field"><span>${label}</span><select data-journal-field="${field}">${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select></label>`;
 }
 
 function journalVoucherEntryRow(record) {
@@ -1380,11 +1380,11 @@ function journalVoucherTable(record) {
             <tr>
               <td>${index + 1}</td>
               <td><button class="line-delete" data-action="delete-journal-voucher-line" data-index="${index}" title="Remove row">x</button></td>
-              <td><input data-journal-line="${index}" data-journal-line-field="accountId" value="${line.accountId}" /></td>
-              <td><input list="journal-account-options" data-journal-line="${index}" data-journal-line-field="accountHead" value="${line.accountHead}" /></td>
+              <td><input data-journal-line="${index}" data-journal-line-field="accountId" value="${escapeHtml(line.accountId)}" /></td>
+              <td><input list="journal-account-options" data-journal-line="${index}" data-journal-line-field="accountHead" value="${escapeHtml(line.accountHead)}" /></td>
               <td><input class="numeric" data-journal-line="${index}" data-journal-line-field="debit" type="number" value="${moneyValue(line.debit)}" /></td>
               <td><input class="numeric" data-journal-line="${index}" data-journal-line-field="credit" type="number" value="${moneyValue(line.credit)}" /></td>
-              <td><input data-journal-line="${index}" data-journal-line-field="remark" value="${line.remark}" /></td>
+              <td><input data-journal-line="${index}" data-journal-line-field="remark" value="${escapeHtml(line.remark)}" /></td>
             </tr>
           `).join("")}
         </tbody>
@@ -1404,7 +1404,7 @@ function journalVoucherFooter(record) {
         <label><input type="checkbox" data-journal-field="rateFixed" ${record.rateFixed ? "checked" : ""} /> Rate Fixed</label>
         <label><input type="checkbox" data-journal-field="ignoreReverseAccount" ${record.ignoreReverseAccount ? "checked" : ""} /> Ignore Rev.Acc</label>
       </div>
-      <label class="bank-transaction-narration"><span>Narration</span><textarea data-journal-field="narration">${record.narration || ""}</textarea></label>
+      <label class="bank-transaction-narration"><span>Narration</span><textarea data-journal-field="narration">${escapeHtml(record.narration || "")}</textarea></label>
     </div>
   `;
 }

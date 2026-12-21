@@ -90,11 +90,11 @@ function salesOrderHeader(order) {
   `;
 }
 
-function classicField(label, value, type = "text") {
+function classicField(label, value, type = "text", attrs = "") {
   if (type === "select") {
     return `<label class="classic-field"><span>${label}</span><select><option ${value === "B2C" ? "selected" : ""}>B2C</option><option ${value === "B2B" ? "selected" : ""}>B2B</option></select></label>`;
   }
-  return `<label class="classic-field"><span>${label}</span><input value="${value ?? ""}" /></label>`;
+  return `<label class="classic-field"><span>${label}</span><input${attrs ? ` ${attrs}` : ""} value="${escapeHtml(value ?? "")}" /></label>`;
 }
 
 function customerLookupField(label, field, value = "") {
@@ -208,10 +208,10 @@ function directPurchaseHeader(bill, options = {}) {
   return `
     <div class="transaction-entry-header purchase-invoice-header direct-purchase-header ${options.isReturn ? "direct-purchase-return-header" : ""}">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input value="${entryNo}" /><input value="${bill.refNo || bill.returnRefNo || ""}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" value="${dateValue}" title="${displayDate}" /><input value="${bill.time || nowTime()}" readonly /></span></label>
-        <label class="classic-field split-field"><span>Mode, Type</span><span class="field-pair"><select><option ${bill.paymentMode === "Cash" ? "selected" : ""}>Cash</option><option ${bill.paymentMode === "Credit" ? "selected" : ""}>Credit</option><option ${bill.paymentMode === "Bank" ? "selected" : ""}>Bank</option></select><select><option ${bill.itemCategory === "B2B" ? "selected" : ""}>B2B</option><option ${bill.itemCategory === "B2C" ? "selected" : ""}>B2C</option></select></span></label>
-        <label class="classic-field"><span>Bank Account</span><select>${bankOptions.map((option) => `<option ${option === bill.bankAccount ? "selected" : ""}>${option}</option>`).join("")}</select></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-direct-purchase-field="entryNo" value="${escapeHtml(entryNo)}" /><input data-direct-purchase-field="refNo" value="${escapeHtml(bill.refNo || bill.returnRefNo || "")}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-direct-purchase-field="date" type="date" value="${dateValue}" title="${escapeHtml(displayDate)}" /><input value="${escapeHtml(bill.time || nowTime())}" readonly /></span></label>
+        <label class="classic-field split-field"><span>Mode, Type</span><span class="field-pair"><select data-direct-purchase-field="paymentMode"><option ${bill.paymentMode === "Cash" ? "selected" : ""}>Cash</option><option ${bill.paymentMode === "Credit" ? "selected" : ""}>Credit</option><option ${bill.paymentMode === "Bank" ? "selected" : ""}>Bank</option></select><select data-direct-purchase-field="itemCategory"><option ${bill.itemCategory === "B2B" ? "selected" : ""}>B2B</option><option ${bill.itemCategory === "B2C" ? "selected" : ""}>B2C</option></select></span></label>
+        <label class="classic-field"><span>Bank Account</span><select data-direct-purchase-field="bankAccount">${bankOptions.map((option) => `<option ${option === bill.bankAccount ? "selected" : ""}>${option}</option>`).join("")}</select></label>
         <label class="classic-field"><span>Prepared By</span>${staffDropdownCell("preparedBy", bill.preparedBy || "")}</label>
       </div>
       <div class="classic-fields right">
@@ -254,9 +254,9 @@ function diamondPurchaseReturnHeader(bill) {
   return `
     <div class="transaction-entry-header dmd-header diamond-purchase-header diamond-purchase-return-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No.</span><span class="field-pair"><input value="${bill.entryNo || ""}" /><input value="${bill.refNo || ""}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" value="${dateValue}" /><input value="${bill.time || nowTime()}" readonly /></span></label>
-        <label class="classic-field split-field"><span>Invoice No, Date</span><span class="field-pair"><input value="${bill.invoiceNo || ""}" /><input type="date" value="${invoiceDate}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No.</span><span class="field-pair"><input data-header-field="entryNo" value="${escapeHtml(bill.entryNo || "")}" /><input data-header-field="refNo" value="${escapeHtml(bill.refNo || "")}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-header-field="date" type="date" value="${dateValue}" /><input value="${escapeHtml(bill.time || nowTime())}" readonly /></span></label>
+        <label class="classic-field split-field"><span>Invoice No, Date</span><span class="field-pair"><input data-header-field="invoiceNo" value="${escapeHtml(bill.invoiceNo || "")}" /><input data-header-field="invoiceDate" type="date" value="${invoiceDate}" /></span></label>
       </div>
       <div class="classic-fields right">
         ${partyIdLookupField("Party ID", bill, bill.partyId || "")}
@@ -514,11 +514,12 @@ function dmdWholesaleHeader(bill) {
       <div class="classic-fields left">
         ${classicField("Entry No, Ref No.", bill.entryNo)}
         ${classicField("Date, Time", bill.date)}
-        ${classicField("Invoice No, Date", bill.invoiceNo || bill.invoiceDate)}
+        ${classicField("Invoice No, Date", bill.invoiceNo || (sharedWorkspace ? "" : bill.invoiceDate), "text",
+          sharedWorkspace ? 'data-shared-dmd-invoice title="Enter the original shared diamond sale ID"' : "")}
       </div>
       <div class="classic-fields middle">
         ${classicField("Invoice Date", bill.invoiceDate)}
-        <label class="checkbox-line"><input type="checkbox" ${bill.addToStock ? "checked" : ""} /> Add to Stock</label>
+        <label class="checkbox-line"><input type="checkbox" data-dmd-add-to-stock ${bill.addToStock ? "checked" : ""} /> Add to Stock</label>
         <label class="classic-field"><span>Return Type</span><select data-dmd-return-field="returnType">${DMD_RETURN_TYPES.map((type) => `<option ${type === (bill.returnType || "Sales Return") ? "selected" : ""}>${type}</option>`).join("")}</select></label>
       </div>
       <div class="classic-fields right">

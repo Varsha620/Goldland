@@ -1,4 +1,4 @@
-export function renderInvoiceCopy(bill, { table, grams, money, documentStatus = "", balanceLabel = "Balance" }) {
+export function renderInvoiceCopy(bill, { table, grams, money, documentStatus = "", balanceLabel = "Balance", paidLabel = "Cash Received" }) {
   if (!bill) return `<p class="soft-note">No bill available yet.</p>`;
   const lines = bill.lines || [bill.line];
   return `
@@ -38,7 +38,7 @@ export function renderInvoiceCopy(bill, { table, grams, money, documentStatus = 
           <strong>${money(bill.amount)}</strong>
         </div>
         <div>
-          <span>Cash Received</span>
+          <span>${paidLabel}</span>
           <strong>${money(bill.paid)}</strong>
         </div>
         <div>

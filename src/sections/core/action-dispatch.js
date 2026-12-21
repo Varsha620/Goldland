@@ -106,7 +106,60 @@ function removeDiscount(button) {
 function handleAction(action, source) {
   if (sharedWorkspace && action === "logout") return lockSharedWorkspace();
   if (sharedWorkspace && !sharedScreenConnected()) return;
+  if (sharedWorkspace && active === "Purchase" && sharedPurchaseVariantView()) {
+    const canonical = { "save-dmd-stone-purchase": "save-current-bill", "edit-dmd-stone-purchase": "edit-current-bill",
+      "delete-dmd-stone-purchase": "void-bill", "close-purchase": "close-billing" }[action] || action;
+    if (["save-current-bill", "refresh", "edit-current-bill", "previous-bill", "next-bill", "void-bill",
+      "shared-direct-remove-row", "print-last-bill", "close-billing", "print-dmd-stone-purchase",
+      "barcode-dmd-stone-purchase", "open-stock"].includes(canonical)) {
+      if (!blockedByDayLock(action)) return sharedPurchaseVariantAction(canonical);
+      return;
+    }
+    if (action === "delete-line" && (currentPurchaseRecord()?.sharedSaved || sharedPurchaseVariantPending)) return;
+  }
+  if (sharedWorkspace && active === "Stock" && stockView === OPENING_STOCK_VIEW &&
+      ["show-opening-stock", "save-opening-stock"].includes(action)) {
+    if (!blockedByDayLock(action)) return sharedOpeningStockAction(action);
+    return;
+  }
+  if (sharedWorkspace && action === "reverse-shared-barcode-edit") {
+    return promptSharedBarcodeEditReversal(source?.dataset.editId);
+  }
+  if (sharedWorkspace && active === "Accounts" && accountView === "Journal Voucher" &&
+      ["save-journal-voucher", "refresh-journal-voucher", "edit-journal-voucher", "delete-journal-voucher"].includes(action)) {
+    if (!blockedByDayLock(action)) return sharedJournalAction(action);
+    return;
+  }
   const stockDocumentKind = sharedWorkspace && sharedStockDocumentKind();
+  const sharedWork = sharedWorkConfig(stockDocumentKind);
+  if (sharedWork) {
+    if (["save-sample-issue", "save-sample-return", "save-polishing", "refresh-sample-issue", "refresh-sample-return",
+      "refresh-polishing", "delete-sample-issue", "delete-sample-return", "delete-polishing", "edit-current-bill",
+      "previous-bill", "next-bill", "print-sample", "print-polishing", "close-work-orders"].includes(action)) {
+      if (!blockedByDayLock(action)) return sharedStockDocumentAction(stockDocumentKind, action);
+      return;
+    }
+    if ((sharedWork.get()?.saved || sharedStockDocumentPending) &&
+        (action.startsWith("add-sample") || action.startsWith("add-polishing") ||
+          action.startsWith("delete-sample") || action.startsWith("delete-polishing"))) return;
+  }
+  if (sharedGoldKind(stockDocumentKind)) {
+    if (["save-gold-deposit", "save-gold-withdrawal", "refresh-gold-deposit", "refresh-gold-withdrawal",
+      "delete-gold-deposit", "delete-gold-withdrawal", "edit-current-bill", "print-gold-deposit", "close-gold-deposit"].includes(action)) {
+      if (!blockedByDayLock(action)) return sharedStockDocumentAction(stockDocumentKind, action);
+      return;
+    }
+    const draft = stockDocumentKind === "gold-deposit" ? goldDepositDraft : goldWithdrawalDraft;
+    if ((draft?.saved || sharedStockDocumentPending) && ["add-gold-deposit-line", "delete-gold-deposit-line"].includes(action)) return;
+  }
+  if (stockDocumentKind === "item-transfer" &&
+      ["transfer-new", "transfer-refresh", "transfer-save", "transfer-delete", "edit-current-bill",
+        "transfer-previous", "transfer-next", "close-item-transfer-detail"].includes(action)) {
+    if (!blockedByDayLock(action)) return sharedStockDocumentAction(stockDocumentKind, action);
+    return;
+  }
+  if (stockDocumentKind === "item-transfer" && action === "transfer-add" &&
+      (itemTransferDraft?.saved || sharedStockDocumentPending)) return;
   if (stockDocumentKind) {
     const actions = stockDocumentKind === "purchase-return"
       ? ["save-current-bill", "refresh", "shared-remove-return-row", "void-bill", "edit-current-bill",
@@ -129,11 +182,17 @@ function handleAction(action, source) {
         "next-bill", "print-last-bill", "refresh", "close-billing", "quick-add-customer"].includes(action)) {
     return sharedPurchaseAction(action);
   }
+  if (sharedWorkspace && active === "Sales" && ["DMD Sales WholeSales", "DMD Return/DMD OP"].includes(salesView) &&
+      ["new-sales-bill", "save-dmd-wholesale", "save-dmd-return", "edit-current-bill", "void-bill", "previous-bill",
+        "next-bill", "print-last-bill", "refresh", "close-billing"].includes(action)) {
+    if (!blockedByDayLock(action)) return sharedDiamondSaleAction(action);
+    return;
+  }
   if (sharedWorkspace && active === "Sales" &&
       ["new-sales-bill", "save-current-bill", "edit-current-bill", "void-bill", "repost-bill", "previous-bill",
         "next-bill", "print-last-bill", "billing-settings", "billing-notes", "refresh", "close-billing",
-        "quick-add-customer", "open-customer", "help"].includes(action)) return sharedSalesAction(action);
-  if (sharedWorkspace && active === "Sales" && (currentSalesRecord()?.saved || sharedSalePending) &&
+        "quick-add-customer", "open-customer", "help", "pick-from-sales"].includes(action)) return sharedSalesAction(action);
+  if (sharedWorkspace && active === "Sales" && (currentSalesRecord()?.saved || sharedSalePending || sharedDiamondSalePending) &&
       ["add-bill-item", "delete-line", "remove-discount"].includes(action)) return;
   if (sharedWorkspace && active === "Purchase" && (sharedPurchaseDraft?.saved || sharedPurchasePending) && action === "delete-line") return;
   if (blockedByDayLock(action)) return;

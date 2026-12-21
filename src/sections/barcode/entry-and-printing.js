@@ -104,8 +104,10 @@ function barcodeEntryCommand(cmd) {
  if(sharedWorkspace){
    if(sharedBusy)return;
    if(cmd==='save')return saveSharedBarcodeEntry();
+   if(['edit','delete','previous','next'].includes(cmd))return sharedBarcodeReceiptCommand(cmd);
    if(cmd==='close')return refreshSharedWorkspace("Stock");
-   if(cmd==='refresh')return refreshSharedWorkspace("Barcode");
+   if(cmd==='refresh'){barcodeEntryDraft=null;barcodeEntryLine={};barcodeEntryEditIndex=-1;barcodeEntryPicker=false;return refreshSharedWorkspace("Barcode");}
+   if(cmd==='add'&&barcodeEntryDraft?.sharedReceipt)return;
    if(!['add','print','barcodes'].includes(cmd)){barcodeEntryMessage='This action is unavailable for posted shared receipts.';render();return;}
  }
  barcodeEntryMessage='';
@@ -158,7 +160,7 @@ document.addEventListener('click',event=>{
  const load=event.target.closest('[data-be-load]');if(load){barcodeEntryDraft=structuredClone(state.barcodeEntries.find(r=>r.id===load.dataset.beLoad));barcodeEntryLine={};barcodeEntryEditIndex=-1;barcodeEntryPicker=false;barcodeEntryMessage='';render();}
  const remove=event.target.closest('[data-be-remove]');if(remove){barcodeEntryDraft.lines.splice(Number(remove.dataset.beRemove),1);barcodeEntryLine={};barcodeEntryEditIndex=-1;render();}
 });
-document.addEventListener('dblclick',event=>{const row=event.target.closest('[data-be-row]');if(row&&!event.target.closest('[data-be-cell]')){barcodeEntryEditIndex=Number(row.dataset.beRow);barcodeEntryLine={...barcodeEntryDraft.lines[barcodeEntryEditIndex]};render();document.querySelector('[data-be-line="itemId"]')?.focus();}});
+document.addEventListener('dblclick',event=>{const row=event.target.closest('[data-be-row]');if(row&&!barcodeEntryDraft?.sharedReceipt&&!event.target.closest('[data-be-cell]')){barcodeEntryEditIndex=Number(row.dataset.beRow);barcodeEntryLine={...barcodeEntryDraft.lines[barcodeEntryEditIndex]};render();document.querySelector('[data-be-line="itemId"]')?.focus();}});
 document.addEventListener('keydown',event=>{if(event.key!=='Enter'||!event.target.matches('[data-be-line]'))return;event.preventDefault();const fields=[...document.querySelectorAll('[data-be-line]:not([readonly])')];const index=fields.indexOf(event.target);if(index===fields.length-1)barcodeEntryCommand('add');else fields[index+1]?.focus();});
 
 var barcodeEditQuery = '';

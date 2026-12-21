@@ -13,6 +13,10 @@ function table(headers, rows) {
 }
 
 export function printPilotInvoice(sale) {
+  const exchanges = sale.exchangeLines ?? [];
+  const returns = sale.returnLines ?? [];
+  const lines = [...sale.lines, ...exchanges.map((line) => ({ ...line, amount: -line.amount,
+    itemName: `Exchange · ${line.itemName}` })), ...returns.map((line) => ({ ...line, itemName: `Return · ${line.itemName}` }))];
   const payments = sale.payment;
   const names = { cash: "Cash", gpay: "Google Pay", card: "Card", bank: "Bank", other: "Other" };
   const modes = Object.entries(names).filter(([key]) => payments?.breakup[key]).map(([key, name]) =>
@@ -28,17 +32,18 @@ export function printPilotInvoice(sale) {
     phone: escape(sale.customer?.phone || ""),
     address: escape(sale.customer?.address || ""),
     staffName: escape(sale.postedBy),
-    rateSnapshot: [...new Set(sale.lines.map(({ rate }) => money(rate)))].join(", "),
+    rateSnapshot: [...new Set(lines.map(({ rate }) => money(rate)))].join(", "),
     paymentMode: escape(modes.join(" · ") || "Unpaid"),
-    lines: sale.lines.map((line) => ({ ...line, itemName: [line.itemName, line.barcode].filter(Boolean).join(" · ") })),
+    lines: lines.map((line) => ({ ...line, itemName: [line.itemName, line.barcode].filter(Boolean).join(" · ") })),
     discount: (sale.discountPaise ?? 0) / 100,
-    taxAmount: sale.lines.reduce((total, line) => total + line.tax, 0),
+    taxAmount: lines.reduce((total, line) => total + line.tax, 0),
     amount: sale.totalPaise / 100,
     paid: (payments?.receivedPaise ?? 0) / 100,
     balance: (payments?.balancePaise ?? sale.totalPaise) / 100
   }, {
     table, money, grams,
-    documentStatus: sale.reversal ? "Reversed invoice" : "",
+    documentStatus: [sale.reversal ? "Reversed invoice" : "", sale.originalSaleId ?
+      `Original invoice ${escape(sale.originalSaleId)}` : ""].filter(Boolean).join(" · "),
     balanceLabel: payments?.refundPaise ? "Refund due" : "Balance"
   });
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Goldland invoice</title>

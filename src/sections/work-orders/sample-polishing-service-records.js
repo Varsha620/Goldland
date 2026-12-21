@@ -10,32 +10,7 @@ function defaultSampleLine() {
 }
 
 function normalizeSampleLine(line = {}) {
-  const qty = Number(line.qty ?? line.nos ?? 1);
-  const gross = Number(line.gross ?? line.grossWeight ?? 0);
-  const stone = Number(line.stone ?? line.stoneWeight ?? 0);
-  const net = Math.max(0, workflowRound(gross - stone));
-  const rate = Number(line.rate ?? activeGoldRate() ?? 0);
-  const hmc = Number(line.hmc ?? 0);
-  const taxPct = Number(line.taxPct ?? line.taxPercent ?? 0);
-  const base = dmdMoneyTerms([[net,rate],[hmc]]);
-  const taxAmount = dmdMoneyTerms([[base,taxPct,.01]]);
-  const total = dmdMoneySum([base,taxAmount]);
-  return {
-    id: line.id || crypto.randomUUID(),
-    itemId: line.itemId || line.idCode || "",
-    barcode: line.barcode || "",
-    itemName: line.itemName || "",
-    qty,
-    gross,
-    stone,
-    net,
-    rate,
-    hmc,
-    taxPct,
-    taxAmount,
-    total,
-    active: line.active !== false
-  };
+  return normalizeSampleLineValues({ ...line, id: line.id || crypto.randomUUID(), rate: line.rate ?? activeGoldRate() });
 }
 
 function defaultSample(type = "Issue") {
@@ -122,21 +97,7 @@ function defaultPolishingLine() {
 }
 
 function normalizePolishingLine(line = {}) {
-  const qty = Number(line.qty ?? line.nos ?? 1);
-  const gross = Number(line.gross ?? line.grossWeight ?? 0);
-  const stone = Number(line.stone ?? line.stoneWeight ?? 0);
-  const net = Math.max(0, workflowRound(gross - stone));
-  return {
-    id: line.id || crypto.randomUUID(),
-    itemId: line.itemId || line.idCode || line.itemCode || "",
-    barcode: line.barcode || "",
-    itemName: line.itemName || "",
-    qty,
-    gross,
-    stone,
-    net,
-    active: line.active !== false
-  };
+  return normalizePolishingLineValues({ ...line, id: line.id || crypto.randomUUID() });
 }
 
 function defaultPolishingStoneLine() {
@@ -149,29 +110,7 @@ function defaultPolishingStoneLine() {
 }
 
 function normalizePolishingStoneLine(line = {}) {
-  const caratCent = Number(line.caratCent ?? line.carat ?? 0);
-  const pcs = Number(line.pcs ?? 0);
-  const purchaseRate = Number(line.purchaseRate ?? line.pRate ?? 0);
-  const sellingRate = Number(line.sellingRate ?? line.sRate ?? 0);
-  const computedAmount = (caratCent > 0 ? caratCent : pcs) * sellingRate;
-  return {
-    id: line.id || crypto.randomUUID(),
-    code: line.code || line.iCode || "",
-    barcode: line.barcode || "",
-    colorType: line.colorType || "",
-    colorScale: line.colorScale || "",
-    shape: line.shape || "",
-    cut: line.cut || "",
-    clarity: line.clarity || "",
-    sieveSize: line.sieveSize || line.seiveSize || "",
-    caratCent,
-    ct: line.ct || "Cnt",
-    pcs,
-    purchaseRate,
-    sellingRate,
-    amount: dmdMoneyTerms([[(caratCent > 0 ? caratCent : pcs),sellingRate]]),
-    active: line.active !== false
-  };
+  return normalizePolishingStoneLineValues({ ...line, id: line.id || crypto.randomUUID() });
 }
 
 function defaultPolishingEntry() {

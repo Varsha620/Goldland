@@ -1,4 +1,3 @@
-const DMD_RETURN_TYPES = ["Sales Return", "Opening Stock", "Local Purchase"];
 
 let state = null;
 const sharedWorkspace = Boolean(document.getElementById("shared-workspace"));

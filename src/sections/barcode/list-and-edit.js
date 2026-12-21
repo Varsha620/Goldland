@@ -94,6 +94,55 @@ var barcodeItemEditInput='';
 var barcodeItemEditDraft=null;
 var barcodeItemEditSource=null;
 var barcodeItemEditMessage='';
+let sharedBarcodeEditPending = null;
+
+async function sharedBarcodeEditAction(action) {
+ if (sharedBusy || sharedStaff?.role !== "admin") return;
+ sharedBusy = true;
+ try {
+   if (action === "print") return barcodeItemEditPrint();
+   if (action === "show") {
+     if (sharedBarcodeEditPending) throw new Error("Retry Update to confirm the pending edit first.");
+     const { edit } = await sharedRequest(`/api/pilot/barcode-edit?barcode=${encodeURIComponent(barcodeItemEditInput.trim())}`);
+     barcodeItemEditSource = edit;
+     barcodeItemEditDraft = { ...edit };
+     barcodeItemEditMessage = edit.available ? "" : "This barcode is unavailable for editing.";
+     return;
+   }
+   if (!sharedBarcodeEditPending) {
+     const source = barcodeItemEditSource;
+     if (!source || source.barcode !== barcodeItemEditInput.trim().toUpperCase()) {
+       throw new Error("Use Show to load the barcode currently entered.");
+     }
+     if (!source.available) throw new Error("This barcode is unavailable for editing.");
+     const line = barcodeEntryCalculate(barcodeItemEditDraft);
+     const details = Object.fromEntries(barcodeEntryFields
+       .filter(([key]) => !["itemId", "itemName", "barcode", "qty", "gross", "stone", "net"].includes(key))
+       .map(([key]) => [key, line[key]]));
+     sharedBarcodeEditPending = { id: crypto.randomUUID(), header: { date: new Date().toLocaleDateString("en-GB") },
+       lines: [{ barcode: source.barcode, expectedGross: source.gross, expectedStone: source.stone,
+         revision: source.revision, correction: source.correction, qty: line.qty, gross: line.gross, stone: line.stone, details }] };
+   }
+   const { document: saved } = await sharedRequest("/api/pilot/stock-documents/barcode-edit", "POST", sharedBarcodeEditPending);
+   sharedBarcodeEditPending = null;
+   const barcode = saved.lines[0].barcode;
+   const { edit } = await sharedRequest(`/api/pilot/barcode-edit?barcode=${encodeURIComponent(barcode)}`);
+   barcodeItemEditSource = edit;
+   barcodeItemEditDraft = { ...edit };
+   state.stock = sharedStock = (await sharedRequest("/api/pilot/stock-register")).stock;
+   barcodeItemEditMessage = `Barcode ${barcode} updated.`;
+ } catch (error) {
+   if ([400, 403, 404, 409].includes(error.status)) sharedBarcodeEditPending = null;
+   if (action === "show" && !sharedBarcodeEditPending) {
+     barcodeItemEditSource = null;
+     barcodeItemEditDraft = null;
+   }
+   barcodeItemEditMessage = sharedBarcodeEditPending ? `${error.message} Retry Update to confirm the edit.` : error.message;
+ } finally {
+   sharedBusy = false;
+   render();
+ }
+}
 function barcodeItemEditShow(){
  const row=barcodeListData().find(r=>r.barcode.toUpperCase()===barcodeItemEditInput.trim().toUpperCase());
  barcodeItemEditDraft=null;barcodeItemEditSource=null;
@@ -134,7 +183,7 @@ document.addEventListener('input',event=>{
  }
 });
 document.addEventListener('change',event=>{if(event.target.dataset.biField&&barcodeItemEditDraft)barcodeItemEditDraft[event.target.dataset.biField]=event.target.type==='number'?Number(event.target.value):event.target.value;});
-document.addEventListener('click',event=>{const action=event.target.closest('[data-bi-action]')?.dataset.biAction;if(!action)return;try{barcodeItemEditMessage='';if(action==='show')barcodeItemEditShow();if(action==='update')barcodeItemEditUpdate();if(action==='print'){barcodeItemEditPrint();return;}}catch(error){barcodeItemEditMessage=error.message;}render();});
+document.addEventListener('click',event=>{const action=event.target.closest('[data-bi-action]')?.dataset.biAction;if(!action)return;if(sharedWorkspace)return sharedBarcodeEditAction(action);try{barcodeItemEditMessage='';if(action==='show')barcodeItemEditShow();if(action==='update')barcodeItemEditUpdate();if(action==='print'){barcodeItemEditPrint();return;}}catch(error){barcodeItemEditMessage=error.message;}render();});
 document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.hasAttribute('data-bi-barcode')){event.preventDefault();document.querySelector('[data-bi-action="show"]')?.click();}});
 
 var barcodeReportView='Barcode Entry';

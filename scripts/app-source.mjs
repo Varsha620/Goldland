@@ -63,7 +63,7 @@ export async function readAppSections() {
 }
 
 export async function readAppSource() {
-  return 'import { normalizePaymentBreakup, calculateBillLine, calculateMakingChargeWeight, calculateMakingChargeAmount, resolveMakingChargePair, billFinancials, sumLines, calculatePurchaseFinancials } from "./shared/invoice-calculations.js";\n'
+  return 'import { normalizePaymentBreakup, calculateBillLine, calculateMakingChargeWeight, calculateMakingChargeAmount, resolveMakingChargePair, billFinancials, sumLines, calculatePurchaseFinancials, OPENING_STOCK_DESCRIPTIONS, calculateOpeningStockLine, calculateDirectPurchaseLine, directPurchaseFinancials, dmdDecimal, dmdDecimalAdd, dmdDecimalNumber, dmdMoneyTerms, dmdMoneySum, dmdDiamondWeightCents, diamondPurchaseFinancials, diamondPurchaseGoldAmount, diamondPurchaseReturnFinancials, dmdStonePurchaseFinancials, calculateDiamondPurchaseReturnLine, calculateDmdReturnLine, dmdWholeSalesClassicFinancials, DMD_RETURN_TYPES, calculateDmdWholesaleLine, dmdSaleReturnFinancials, workflowRound, goldDepositAmountWeights, normalizeGoldDepositLineValues, goldDepositFinancials, normalizeSampleLineValues, normalizePolishingLineValues, normalizePolishingStoneLineValues } from "./shared/invoice-calculations.js";\n'
     + 'import { renderInvoiceCopy } from "./shared/invoice-copy.js";\n'
     + await readAppSections();
 }

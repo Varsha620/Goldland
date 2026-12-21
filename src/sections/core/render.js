@@ -70,7 +70,8 @@ function renderScreen() {
   const content = document.querySelector(".content");
   const sidebar = document.querySelector(".sidebar");
   if (sidebar) preservedSidebarScroll = sidebar.scrollTop;
-  if (sharedWorkspace && (sharedScreenConnected() || sharedSalePending || sharedPurchasePending || sharedStockDocumentPending)) {
+  if (sharedWorkspace && (sharedScreenConnected() || sharedSalePending || sharedPurchasePending ||
+      sharedStockDocumentPending || sharedPurchaseVariantPending || sharedDiamondSalePending)) {
     void refreshSharedWorkspace();
     return;
   }

@@ -449,7 +449,8 @@ function purchaseAddon(view) {
 
 function salesReturn() {
   const bill = state.bills[0];
-  const rows = bill?.sections.return?.length ? bill.sections.return : [normalizeBillLine({ itemName: "Returned Item", description: "From sales bill", qty: 1, gross: 4.82, stone: 0, wastage: 0, stoneCharge: 0, rate: 9020, va: 3, makingCharge: 1200, taxPct: 3 }, 0, {}, "return")];
+  const rows = sharedWorkspace ? bill?.sections.return || [] :
+    bill?.sections.return?.length ? bill.sections.return : [normalizeBillLine({ itemName: "Returned Item", description: "From sales bill", qty: 1, gross: 4.82, stone: 0, wastage: 0, stoneCharge: 0, rate: 9020, va: 3, makingCharge: 1200, taxPct: 3 }, 0, {}, "return")];
   const totals = rows.reduce((sum, row) => sum + Number(row.amount || row.itemTotal || 0), 0);
   return `
     <section class="classic-billing-shell clean-entry-shell panel">
@@ -531,7 +532,7 @@ function diamondPurchase() {
   state.diamondPurchases ||= [normalizeDiamondPurchaseBill()];
   state.diamondPurchases[0] = normalizeDiamondPurchaseBill(state.diamondPurchases[0]);
   const bill = state.diamondPurchases[0];
-  const totals = diamondPurchaseFinancials(bill);
+  const totals = diamondPurchaseFinancials(bill, normalizeDmdWholesaleLine);
   return `
     <section class="classic-billing-shell clean-entry-shell panel purchase-entry-shell diamond-purchase-shell">
       <div class="entry-actions body-toolbar">
@@ -552,6 +553,7 @@ function diamondPurchase() {
       ${classicTransactionTable("diamond-purchase-stone", dmdStoneEntryColumns(), dmdStoneEntryRow(defaultDmdStoneLine()), dmdStoneColumns(), bill.diamondLines.map(diamondPurchaseStoneRow))}
       ${diamondPurchaseTotals(totals)}
     </section>
+    ${sharedWorkspace && barcodePrintState ? barcodePrintingDialog() : ""}
   `;
 }
 
@@ -602,6 +604,7 @@ function dmdStonePurchase() {
       ${classicTransactionTable("dmd-stone-purchase", dmdStonePurchaseEntryColumns(), dmdStonePurchaseEntryRow(defaultDmdStoneLine()), dmdStonePurchaseColumns(), bill.lines.map(dmdStonePurchaseRow))}
       ${dmdStonePurchaseTotals(totals)}
     </section>
+    ${sharedWorkspace && barcodePrintState ? barcodePrintingDialog() : ""}
   `;
 }
 
@@ -615,7 +618,7 @@ function directPurchase() {
       <div class="entry-actions body-toolbar">
         ${toolbarButton("Refresh", "refresh")}
         ${toolbarButton("Save F9", "save-current-bill")}
-        ${toolbarButton("Delete Row", "void-bill")}
+        ${toolbarButton("Delete Row", sharedWorkspace ? "shared-direct-remove-row" : "void-bill")}
         ${toolbarButton("Edit", "edit-current-bill")}
         ${toolbarButton("Previous", "previous-bill")}
         ${toolbarButton("Next", "next-bill")}
@@ -642,7 +645,7 @@ function directPurchaseReturn() {
       <div class="entry-actions body-toolbar">
         ${toolbarButton("Refresh", "refresh")}
         ${toolbarButton("Save F9", "save-current-bill")}
-        ${toolbarButton("Delete Row", "void-bill")}
+        ${toolbarButton("Delete Row", sharedWorkspace ? "shared-direct-remove-row" : "void-bill")}
         ${toolbarButton("Edit", "edit-current-bill")}
         ${toolbarButton("Previous", "previous-bill")}
         ${toolbarButton("Next", "next-bill")}

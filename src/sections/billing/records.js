@@ -269,6 +269,7 @@ function normalizeBillLine(line, fallbackAmount = 0, bill = {}, sectionKey = "sa
 }
 
 function normalizeDmdReturnBill(bill = {}) {
+  if (sharedWorkspace && bill.saved) return bill;
   const legacyLines = (bill.lines || []).map(normalizeDmdReturnLine);
   const ornamentSource = bill.ornamentLines?.length ? bill.ornamentLines : legacyLines.map((line) => ({
     itemId: line.barcode || line.itemName || "",
@@ -301,6 +302,7 @@ function normalizeDmdReturnBill(bill = {}) {
     panCardNo: bill.panCardNo || "",
     paymentMode: bill.paymentMode || "Cash",
     returnType: DMD_RETURN_TYPES.includes(bill.returnType) ? bill.returnType : "Sales Return",
+    ...(sharedWorkspace && { gstPct: Number(bill.gstPct ?? bill.taxPct ?? 3), cashPayment: Number(bill.cashPayment ?? bill.cash ?? 0) }),
     addition: Number(bill.addition || 0),
     discount: Number(bill.discount || 0),
     tdsTcs: Number(bill.tdsTcs || 0),
@@ -336,17 +338,8 @@ function normalizeDmdReturnLine(line = {}) {
   return calculateDmdReturnLine(normalized);
 }
 
-function calculateDmdReturnLine(line = {}) {
-  const netWeight = Math.max(0, Number(line.gross || 0) - Number(line.previousWeight || 0) - Number(line.diamondWtCent || 0) - Number(line.colourStoneWt || 0));
-  const pureWeight = netWeight * (Number(line.touch || 0) / 100);
-  const goldAmount = pureWeight * Number(line.rateRtgs || 0);
-  const diamondAmount = Number(line.diamondAmount || 0) || Number(line.diamondWtCent || 0) * Number(line.crtCentRate || 0);
-  const makingCharge = netWeight * Number(line.mcGrm || 0);
-  const amount = Math.round(goldAmount + diamondAmount + makingCharge);
-  return { ...line, netWeight, pureWeight, goldAmount, diamondAmount, makingCharge, amount, itemTotal: amount };
-}
-
 function normalizeDmdWholesaleBill(bill = {}) {
+  if (bill.saved) return bill;
   const convertedLines = (bill.ornamentLines || []).map((line) => normalizeDmdReturnLine({
     id: line.id,
     barcode: line.barcode || line.itemId || "",
@@ -371,6 +364,7 @@ function normalizeDmdWholesaleBill(bill = {}) {
     invoiceNo: bill.invoiceNo || "",
     invoiceDate: bill.invoiceDate || new Date().toLocaleDateString("en-GB"),
     customer: bill.customer || "",
+    customerId: bill.customerId || "",
     partyName: bill.partyName || "",
     preparedBy: bill.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
     customerAgent: bill.customerAgent || "",
@@ -423,6 +417,7 @@ function normalizeDiamondPurchaseBill(bill = {}) {
 
 function normalizeDiamondPurchaseReturnBill(bill = {}) {
   return {
+    ...(bill.sharedSaved && { sharedSaved: true, diamondRate: bill.diamondRate, reversal: bill.reversal }),
     id: bill.id || crypto.randomUUID(),
     entryNo: bill.entryNo || "",
     refNo: bill.refNo || "",
@@ -439,7 +434,7 @@ function normalizeDiamondPurchaseReturnBill(bill = {}) {
     discount: Number(bill.discount || 0),
     gstPct: Number(bill.gstPct ?? 3),
     cashPayment: Number(bill.cashPayment || 0),
-    ornamentLines: (bill.ornamentLines || []).map(normalizeDiamondPurchaseReturnLine),
+    ornamentLines: (bill.ornamentLines || []).map((line) => normalizeDiamondPurchaseReturnLine(line, bill.diamondRate)),
     diamondLines: (bill.diamondLines || []).map(normalizeDmdPurchaseStoneLine)
   };
 }
@@ -471,6 +466,7 @@ function normalizeDmdStonePurchaseBill(bill = {}) {
 function normalizeDirectPurchaseBill(bill = {}) {
   const normalized = {
     id: bill.id || crypto.randomUUID(),
+    ...(bill.sharedSaved && { sharedSaved: true }),
     entryNo: bill.entryNo || "10",
     refNo: bill.refNo || "",
     date: bill.date || new Date().toLocaleDateString("en-GB"),
@@ -509,6 +505,7 @@ function normalizeDirectPurchaseReturnBill(bill = {}) {
 function normalizeDirectPurchaseLine(line = {}) {
   const normalized = {
     id: line.id || crypto.randomUUID(),
+    ...(line.barcode && { barcode: line.barcode }),
     itemId: line.itemId || line.item || "",
     itemName: line.itemName || line.item || "",
     qty: Number(line.qty || line.nos || 1),
@@ -525,19 +522,7 @@ function normalizeDirectPurchaseLine(line = {}) {
   return calculateDirectPurchaseLine(normalized);
 }
 
-function calculateDirectPurchaseLine(line = {}) {
-  const net = Math.max(0, Number(line.gross || 0) - Number(line.stone || 0));
-  const metalValue = net * Number(line.rate || 0);
-  const manualMc = resolveMakingChargePair(line, net, line.rate, 0, "direct");
-  const totalMc = manualMc.makingCharge;
-  const taxable = Math.max(0, metalValue + Number(line.stoneCharge || 0) + totalMc);
-  const tax = taxable * (Number(line.taxPct || 0) / 100);
-  const cessAmount = taxable * (Number(line.cessPct || 0) / 100);
-  const amount = Math.round(taxable + tax + cessAmount);
-  return { ...line, mcPerGm: manualMc.mcPerGm, net, metalValue, totalMc, tax, cessAmount, amount, itemTotal: amount };
-}
-
-function normalizeDiamondPurchaseReturnLine(line = {}) {
+function normalizeDiamondPurchaseReturnLine(line = {}, diamondRate = latestDiamondRate()) {
   const normalized = {
     id: line.id || crypto.randomUUID(),
     itemId: line.itemId || line.item || "",
@@ -554,17 +539,7 @@ function normalizeDiamondPurchaseReturnLine(line = {}) {
     purMc: Number(line.purMc || line.purchaseMc || 0),
     salesType: line.salesType || "Weight"
   };
-  return calculateDiamondPurchaseReturnLine(normalized);
-}
-
-function calculateDiamondPurchaseReturnLine(line = {}) {
-  const netWeight = Math.max(0, Number(line.gross || 0) - Number(line.stone || 0));
-  const goldAmount = netWeight * Number(line.goldRate || 0);
-  const stoneAmount = Number(line.stone || 0) * Number(line.stonePrice || 0);
-  const diamondAmount = Number(line.dmdWgt || 0) * Number(line.stonePrice || latestDiamondRate() || 0);
-  const purchaseMaking = netWeight * Number(line.purMc || 0);
-  const total = Math.round(goldAmount + stoneAmount + diamondAmount + purchaseMaking);
-  return { ...line, netWeight, goldAmount, stoneAmount, diamondAmount, purchaseMaking, total, amount: total, salesAmt: total };
+  return calculateDiamondPurchaseReturnLine(normalized, diamondRate);
 }
 
 function normalizeDmdWholesaleLine(line = {}, options = {}) {
@@ -598,26 +573,6 @@ function normalizeDmdWholesaleLine(line = {}, options = {}) {
     ,dmdSieve: line.dmdSieve || line.sieveSize || ""
   };
   return calculateDmdWholesaleLine(normalized, options);
-}
-
-function calculateDmdWholesaleLine(line = {}, options = {}) {
-  const netWeight = Math.max(0, Number(line.gross || 0) - Number(line.stone || 0));
-  const goldBasis = line.salesType === "Nos" ? Number(line.nos || 0) : netWeight;
-  const goldAmount = goldBasis * Number(line.goldRate || 0);
-  const vaAmount = goldAmount * (Number(line.va || 0) / 100);
-  const stoneAmount = Number(line.stone || 0) * Number(line.stonePrice || 0);
-  const diamondAmount = Number(line.dmdWgt || 0) * Number(line.stnSPrice || 0);
-  const purchaseMaking = netWeight * Number(line.purMc || 0);
-  const salesMaking = netWeight * Number(line.salesMc || 0);
-  if (options.returnMode) {
-    const returnType = DMD_RETURN_TYPES.includes(options.returnType || line.returnType) ? (options.returnType || line.returnType) : "Sales Return";
-    const baseTotal = goldAmount + vaAmount + stoneAmount + diamondAmount;
-    const returnMaking = returnType === "Sales Return" ? salesMaking : purchaseMaking;
-    const total = returnType === "Local Purchase" ? dmdMoneySum([baseTotal, returnMaking]) : Math.round(baseTotal + returnMaking);
-    return { ...line, returnType, netWeight, goldAmount, vaAmount, stoneAmount, diamondAmount, purchaseMaking, salesMaking, total, salesAmt: 0, amount: total };
-  }
-  const salesAmt = Math.round(goldAmount + vaAmount + stoneAmount + diamondAmount + salesMaking);
-  return { ...line, netWeight, goldAmount, vaAmount, stoneAmount, diamondAmount, purchaseMaking, salesMaking, total: salesAmt, salesAmt, amount: salesAmt };
 }
 
 function normalizeDmdStoneLine(line = {}) {

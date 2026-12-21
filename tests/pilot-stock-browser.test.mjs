@@ -20,7 +20,7 @@ test("pilot stock form preserves four-decimal weight and retries the same intake
   form.elements = { kind: { value: "receipt" }, reference: { value: "" } };
   form.reset = () => { form.elements.reference.value = ""; };
   const importForm = get("import");
-  const imported = [{ barcode: "OPEN-01", itemName: "Ring", grossUnits: 20001, stoneUnits: 0, sharedRate: true }];
+  const imported = [{ barcode: "OPEN-01", itemName: "Pair of earrings", qty: 2, grossUnits: 20001, stoneUnits: 0, sharedRate: true }];
   const file = { size: 500, text: async () => JSON.stringify(imported) };
   importForm.elements = { reference: { value: "" }, file: { files: [file] } };
   get("rate").elements = { rate: { value: "9500.25" } };

@@ -161,7 +161,8 @@ function exchangeEntryRow(line) {
 }
 
 function exchangeRow(line, index) {
-  return [deleteLineButton("exchange", line.id), index + 1, line.itemName, line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), money(line.amount), line.itemDescription || line.description || "-"];
+  const details = line.itemDescription || line.description || line.barcode || "-";
+  return [deleteLineButton("exchange", line.id), index + 1, sharedWorkspace ? escapeHtml(line.itemName) : line.itemName, line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), money(line.amount), sharedWorkspace ? escapeHtml(details) : details];
 }
 
 function exchangeRowScoped(line, index, scope) {
@@ -191,7 +192,9 @@ function returnEntryRow(line) {
 }
 
 function returnRow(line, index) {
-  return [index + 1, deleteLineButton("return", line.id), line.itemName, line.description || "-", line.qty, grams(line.gross), grams(line.stone), grams(line.wastage), grams(line.net), money(line.stoneCharge), line.va, numericValue(line.mcPerGm, 2), money(line.makingCharge), money(line.rate), line.taxPct, money(line.tax), money(line.itemTotal)];
+  const item = sharedWorkspace ? escapeHtml(line.itemName) : line.itemName;
+  const description = sharedWorkspace ? escapeHtml([line.description, line.barcode].filter(Boolean).join(" · ")) : line.description;
+  return [index + 1, deleteLineButton("return", line.id), item, description || "-", line.qty, grams(line.gross), grams(line.stone), grams(line.wastage), grams(line.net), money(line.stoneCharge), line.va, numericValue(line.mcPerGm, 2), money(line.makingCharge), money(line.rate), line.taxPct, money(line.tax), money(line.itemTotal)];
 }
 
 function returnRowScoped(line, index, scope) {
@@ -278,7 +281,7 @@ function directPurchaseRow(line, index) {
   return [
     deleteLineButton("directPurchase", line.id, "direct-purchase"),
     index + 1,
-    line.itemName || line.itemId || "-",
+    sharedWorkspace ? escapeHtml([line.itemName || line.itemId, line.barcode].filter(Boolean).join(" · ")) : line.itemName || line.itemId || "-",
     line.qty,
     grams(line.gross),
     grams(line.stone),
@@ -299,7 +302,7 @@ function directPurchaseReturnRow(line, index) {
   return [
     deleteLineButton("directPurchaseReturn", line.id, "direct-purchase-return"),
     index + 1,
-    line.itemName || line.itemId || "-",
+    sharedWorkspace ? escapeHtml([line.itemName || line.itemId, line.barcode].filter(Boolean).join(" · ")) : line.itemName || line.itemId || "-",
     line.qty,
     grams(line.gross),
     grams(line.stone),
@@ -351,8 +354,8 @@ function dmdWholeSalesClassicRow(line, index) {
   return [
     deleteLineButton("dmdWholeSales", line.id, "dmd-wholesale"),
     index + 1,
-    line.barcode || "-",
-    line.itemName || line.itemDescription || "-",
+    escapeHtml(line.barcode || "-"),
+    escapeHtml(line.itemName || line.itemDescription || "-"),
     line.qty,
     grams(line.gross),
     grams(line.previousWeight),
@@ -368,7 +371,7 @@ function dmdWholeSalesClassicRow(line, index) {
     money(line.mcGrm),
     money(line.makingCharge),
     money(line.amount),
-    line.barcode || "-",
+    escapeHtml(line.barcode || "-"),
     money(preciousAmount),
     money(colorStoneAmount)
   ];
@@ -429,7 +432,8 @@ function dmdWholesaleRow(line, index) {
 }
 
 function dmdReturnOpRow(line, index) {
-  return [deleteLineButton("dmdReturnOrnament", line.id, "dmd-return"), index + 1, line.itemId || "-", line.itemName || "-", line.itemDescription || "-", line.barcode || "-", line.nos, grams(line.gross), grams(line.stone), grams(line.netWeight), money(line.stonePrice), numericValue(line.va, 2), line.goldType, line.salesType, money(line.goldRate), money(line.total), grams(line.dmdWgt), money(line.stnSPrice), money(line.purMc), money(line.salesMc), money(line.salesAmt)];
+  const text = [line.itemId, line.itemName, line.itemDescription, line.barcode].map((value) => escapeHtml(value || "-"));
+  return [deleteLineButton("dmdReturnOrnament", line.id, "dmd-return"), index + 1, ...text, line.nos, grams(line.gross), grams(line.stone), grams(line.netWeight), money(line.stonePrice), numericValue(line.va, 2), escapeHtml(line.goldType), escapeHtml(line.salesType), money(line.goldRate), money(line.total), grams(line.dmdWgt), money(line.stnSPrice), money(line.purMc), money(line.salesMc), money(line.salesAmt)];
 }
 
 function diamondPurchaseOrnamentRow(line, index) {
@@ -483,12 +487,16 @@ function dmdStonePurchaseEntryRow(line) {
 
 function dmdStoneRow(line, index) {
   const amount = Number(line.amount || line.caratCent * line.sellingRate || 0);
-  return [deleteLineButton("dmdStone", line.id, "dmd-wholesale"), index + 1, line.colorType || "-", line.barcode || "-", line.colorType || "-", line.colorScale || "-", line.shape || "-", line.cut || "-", line.clarity || "-", line.sieveSize || "-", numericValue(line.caratCent), line.ct, line.pcs, money(line.purchaseRate), money(line.sellingRate), money(amount)];
+  const text = [line.colorType, line.barcode, line.colorType, line.colorScale, line.shape, line.cut, line.clarity, line.sieveSize];
+  return [deleteLineButton("dmdStone", line.id, "dmd-wholesale"), index + 1, ...text.map((value) => escapeHtml(value || "-")),
+    numericValue(line.caratCent), escapeHtml(line.ct), line.pcs, money(line.purchaseRate), money(line.sellingRate), money(amount)];
 }
 
 function dmdReturnStoneRow(line, index) {
   const amount = state.dmdReturns?.[0]?.returnType === "Local Purchase" ? dmdLocalStoneAmount(line) : Number(line.amount || line.caratCent * line.sellingRate || 0);
-  return [deleteLineButton("dmdReturnStone", line.id, "dmd-return"), index + 1, line.colorType || "-", line.barcode || "-", line.colorType || "-", line.colorScale || "-", line.shape || "-", line.cut || "-", line.clarity || "-", line.sieveSize || "-", numericValue(line.caratCent), line.ct, line.pcs, money(line.purchaseRate), money(line.sellingRate), money(amount)];
+  const text = [line.colorType, line.barcode, line.colorType, line.colorScale, line.shape, line.cut, line.clarity, line.sieveSize];
+  return [deleteLineButton("dmdReturnStone", line.id, "dmd-return"), index + 1, ...text.map((value) => escapeHtml(value || "-")),
+    numericValue(line.caratCent), escapeHtml(line.ct), line.pcs, money(line.purchaseRate), money(line.sellingRate), money(amount)];
 }
 
 function diamondPurchaseStoneRow(line, index) {
@@ -569,15 +577,7 @@ function dmdReturnFinancials(bill) {
     return { ornamentAmount, billAmount: ornamentAmount, addition, discount, diamondAmount, taxable, gst, unroundedTotal, roundOff, invoiceTotal, cashPayment, balance: dmdMoneySum([invoiceTotal, -cashPayment]) };
   }
 
-  const ornamentAmount = (bill.ornamentLines || []).reduce((sum, line) => sum + Number(line.salesAmt || line.amount || 0), 0);
-  const diamondAmount = (bill.diamondLines || []).reduce((sum, line) => sum + Number(line.amount || (line.caratCent * line.sellingRate) || 0), 0);
-  const billAmount = ornamentAmount + diamondAmount;
-  const taxable = billAmount + Number(bill.addition || 0) - Number(bill.discount || 0);
-  const gst = taxable * (Number(bill.gstPct || bill.taxPct || 0) / 100);
-  const invoiceTotal = taxable + gst;
-  const cashPayment = Number(bill.cashPayment || bill.cash || 0);
-  const balance = invoiceTotal - cashPayment;
-  return { billAmount, addition: bill.addition, discount: bill.discount, diamondAmount, gst, invoiceTotal, cashPayment, balance };
+  return dmdSaleReturnFinancials(bill);
 }
 
 function dmdWholesaleFinancials(bill) {
@@ -589,74 +589,6 @@ function dmdWholesaleFinancials(bill) {
   const invoiceTotal = taxable + gst;
   const balance = invoiceTotal - Number(bill.cashPayment || 0);
   return { billAmount, addition: bill.addition, discount: bill.discount, diamondAmount, gst, invoiceTotal, cashPayment: bill.cashPayment, balance };
-}
-
-function diamondPurchaseFinancials(bill) {
-  const ornamentAmount=dmdMoneySum((bill.ornamentLines||[]).map(diamondPurchaseGoldAmount));
-  const diamondAmount=dmdMoneySum((bill.diamondLines||[]).map(line=>normalizeDmdPurchaseStoneLine(line).amount));
-  const billAmount=dmdMoneySum([ornamentAmount,diamondAmount]);
-  const addition=dmdMoneySum([bill.addition||0]),discount=dmdMoneySum([bill.discount||0]);
-  const taxable=Math.max(0,dmdMoneySum([billAmount,addition,-discount]));
-  const gst=dmdMoneyTerms([[taxable,bill.gstPct||0,.01]]),tcs=dmdMoneyTerms([[taxable,bill.tcsPct||0,.01]]),tds=dmdMoneyTerms([[taxable,bill.tdsPct||0,.01]]);
-  const invoiceTotal=dmdMoneySum([taxable,gst,tcs,-tds]);
-  const cashPayment=dmdMoneySum([bill.cashPayment||0]),balance=dmdMoneySum([invoiceTotal,-cashPayment]);
-  return {ornamentAmount,billAmount,addition,discount,diamondAmount,taxable,gst,tcs,tds,invoiceTotal,cashPayment,balance};
-}
-function diamondPurchaseGoldAmount(line) {
-  // Recalculate from entered values; cached amounts must never override changed weights/rates.
-  if(line.gross!==undefined&&line.goldRate!==undefined){
-    const net=dmdDecimalNumber(dmdDecimalAdd(dmdDecimal(line.gross),dmdDecimal(-Number(line.stone||0))));
-    const basis=line.salesType==='Nos'?Number(line.nos??line.qty??1):Math.max(0,net);
-    return dmdMoneyTerms([[basis,line.goldRate],[basis,line.goldRate,line.va||0,.01],[line.stone||0,line.stonePrice||0],[Math.max(0,net),line.purMc||0]]);
-  }
-  // Compatibility for imported rows that contain only monetary components.
-  const calculated=line.goldAmount===undefined?normalizeDmdWholesaleLine(line):line;
-  return dmdMoneySum([calculated.goldAmount||0,calculated.vaAmount||0,calculated.stoneAmount||0,calculated.purchaseMaking||0]);
-}
-
-function diamondPurchaseReturnFinancials(bill) {
-  const ornamentAmount = (bill.ornamentLines || []).reduce((sum, line) => sum + Number(line.goldAmount || 0) + Number(line.stoneAmount || 0) + Number(line.purchaseMaking || 0), 0);
-  const diamondAmount = (bill.diamondLines || []).reduce((sum, line) => sum + normalizeDmdPurchaseStoneLine(line).amount, 0);
-  const billAmount = ornamentAmount + diamondAmount;
-  const taxable = Math.max(0, billAmount + Number(bill.addition || 0) - Number(bill.discount || 0));
-  const gst = taxable * (Number(bill.gstPct || 0) / 100);
-  const invoiceTotal = taxable + gst;
-  const balance = invoiceTotal - Number(bill.cashPayment || 0);
-  return { billAmount, addition: bill.addition, discount: bill.discount, diamondAmount, gst, invoiceTotal, cashPayment: bill.cashPayment, balance };
-}
-
-function dmdStonePurchaseFinancials(bill) {
-  const billAmount=dmdMoneySum((bill.lines||[]).map(line=>normalizeDmdPurchaseStoneLine(line).amount));
-  const addition=dmdMoneySum([bill.addition||0]),discount=dmdMoneySum([bill.discount||0]);
-  const invoiceTotal=Math.max(0,dmdMoneySum([billAmount,addition,-discount]));
-  const cashPayment=dmdMoneySum([bill.cashPayment||0]),balance=dmdMoneySum([invoiceTotal,-cashPayment]);
-  return {billAmount,addition,discount,invoiceTotal,cashPayment,balance};
-}
-
-function directPurchaseFinancials(bill) {
-  const rows = bill?.lines || [];
-  const billAmount = rows.reduce((sum, line) => sum + Number(line.itemTotal || line.amount || 0), 0);
-  const gstVat = rows.reduce((sum, line) => sum + Number(line.tax || 0), 0);
-  const addition = Number(bill?.addition || 0);
-  const discount = Number(bill?.discount || 0);
-  const cess = Number(bill?.cess || 0) + rows.reduce((sum, line) => sum + Number(line.cessAmount || 0), 0);
-  const subTotal = Math.max(0, billAmount + addition - discount + cess);
-  const roundOff = Number(bill?.roundOff || 0);
-  const invoiceTotal = subTotal + roundOff;
-  const payment = Number(bill?.cashPayment || 0);
-  const accountBalance = invoiceTotal - payment;
-  return { billAmount, addition, discount, gstVat, cess, invoiceTotal, roundOff, payment, accountBalance };
-}
-
-function dmdWholeSalesClassicFinancials(bill) {
-  const salesTotal = (bill.lines || []).reduce((sum, line) => sum + Number(line.amount || 0), 0);
-  const gstAmount = salesTotal * (Number(bill.gstPct ?? bill.taxPct ?? 3) / 100);
-  const certification = Number(bill.certification || 0), huidCharge = Number(bill.huidCharge || 0);
-  const subTotal = salesTotal + certification + huidCharge + Number(bill.addition || 0) - Number(bill.discount || 0);
-  const billAmount = subTotal + gstAmount + Number(bill.tdsTcs || 0);
-  const cash = Number(bill.cash ?? bill.cashPayment ?? 0);
-  const balance = billAmount - cash;
-  return { salesTotal, certification, huidCharge, gstAmount, addition: bill.addition, discount: bill.discount, subTotal, tdsTcs: bill.tdsTcs || 0, billAmount, cash, balance };
 }
 
 function diamondPurchaseTotals(totals) {

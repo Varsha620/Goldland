@@ -14,6 +14,19 @@ function masterSaveIndex(records, recordId, identity, getIdentity) {
 }
 
 const formHandlers = {
+  openSharedDiamondSale(event) {
+    event.preventDefault();
+    const id = new FormData(event.currentTarget).get("documentId");
+    closeModal();
+    return sharedDiamondSaleAction("open", id);
+  },
+  reverseSharedDiamondSale(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return sharedDiamondSaleAction("void-bill", reason);
+  },
   noop(event) {
     event.preventDefault();
     closeModal();
@@ -221,7 +234,58 @@ const formHandlers = {
     const kind = sharedStockDocumentKind();
     if (!kind || !reason) return;
     closeModal();
-    return sharedStockDocumentAction(kind, kind === "purchase-return" ? "void-bill" : "delete-stock-adjustment", reason);
+    const action = { "purchase-return": "void-bill", "stock-adjustment": "delete-stock-adjustment",
+      "item-transfer": "transfer-delete", "gold-deposit": "delete-gold-deposit", "gold-withdrawal": "delete-gold-withdrawal" }[kind];
+    return sharedStockDocumentAction(kind, action, reason);
+  },
+  openSharedPurchaseVariant(event) {
+    event.preventDefault();
+    const id = new FormData(event.currentTarget).get("id");
+    closeModal();
+    if (id) return sharedPurchaseVariantAction("edit-current-bill", id);
+  },
+  reverseSharedPurchaseVariant(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return sharedPurchaseVariantAction("void-bill", reason);
+  },
+  reverseSharedBarcodeReceipt(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return sharedBarcodeReceiptCommand("delete", reason);
+  },
+  reverseSharedSale(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return reverseSharedSale(reason);
+  },
+  reverseSharedBarcodeEdit(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const id = form.get("id");
+    const reason = String(form.get("reason") || "").trim();
+    if (!id || !reason) return;
+    closeModal();
+    return reverseSharedBarcodeEdit(id, reason);
+  },
+  openSharedJournal(event) {
+    event.preventDefault();
+    const id = new FormData(event.currentTarget).get("id");
+    closeModal();
+    if (id) return sharedJournalAction("edit-journal-voucher", id);
+  },
+  sharedJournalReversal(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return sharedJournalAction("delete-journal-voucher", reason);
   },
   itemMaster(event) {
     event.preventDefault();

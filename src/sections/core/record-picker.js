@@ -163,7 +163,8 @@ function existingRecordsForCurrentScreen(filter = "current") {
   };
 
   if (filter === "sales-only") {
-    (state.bills || []).filter((bill) => !String(bill.type || "").toLowerCase().includes("purchase")).forEach((bill) => add("Sales Invoice", "bills", bill, { view: "Sales Invoice" }));
+    const bills = sharedWorkspace && salesView === "Sales Return" ? sharedReturnSources : state.bills || [];
+    bills.filter((bill) => !String(bill.type || "").toLowerCase().includes("purchase")).forEach((bill) => add("Sales Invoice", "bills", bill, { view: "Sales Invoice" }));
     return records;
   }
 
@@ -194,6 +195,9 @@ function existingRecordsForCurrentScreen(filter = "current") {
 function loadExistingRecord(key) {
   const item = existingRecordPickerItems.find((record) => record.key === key);
   if (!item) return;
+  if (sharedWorkspace && salesView === "Sales Return" && item.view === "Sales Invoice") {
+    return pickSharedReturnSource(item.id);
+  }
   const list = state[item.storage];
   const index = (list || []).findIndex((record) => record.id === item.id || record.entryNo === item.entryNo || record.billNo === item.billNo);
   if (index < 0) {

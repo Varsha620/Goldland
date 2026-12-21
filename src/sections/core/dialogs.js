@@ -1,5 +1,4 @@
-function openPrintModal() {
-  const bill = state.bills[0];
+function openPrintModal(bill = state.bills[0]) {
   if (!bill) {
     toast("No bill available to print.");
     return;

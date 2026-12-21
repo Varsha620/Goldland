@@ -263,6 +263,12 @@ function financialRecordIsPosted(record = {}) {
 }
 
 function cashBookSourceRows() {
+  if (sharedWorkspace) {
+    return sharedCashLedgerRows.map(({ date, reference, particular, debitPaise, creditPaise }) => ({
+      date: formatDisplayDate(date), sortDate: date, vouNo: reference, particular,
+      debit: debitPaise / 100, credit: creditPaise / 100
+    }));
+  }
   const rows = [];
   const add = (date, vouNo, particular, debit = 0, credit = 0, source = "") => {
     if (!date || (!Number(debit) && !Number(credit))) return;
@@ -586,6 +592,7 @@ function openingBalanceReportScreen() {
 function handleFinancialReportAction(action) {
   const report = selectedVoucherReport === "Chart Of Accounts" ? chartOfAccountsReportData() : selectedVoucherReport === "Journal Register" ? journalRegisterReportData() : selectedVoucherReport === "Receipts / Payments" ? receiptsPaymentsReportConfig() : selectedVoucherReport === "Account List" ? accountListReportData() : selectedVoucherReport === "Day Book" ? dayBookReportData() : selectedVoucherReport === "Day Account Transactions" ? dayAccountReportConfig() : selectedFinancialReport === "Opening Balance" ? openingBalanceReportData() : selectedFinancialReport === "Trial Balance" ? { rows: trialBalanceReportData().displayRows } : selectedFinancialReport === "Bank Book" ? bankBookReportData() : selectedFinancialReport === "Ledger" && selectedLedgerAccount ? ledgerReportData() : cashBookReportData(), pages = Math.max(1, Math.ceil(report.rows.length / financialReportOptions.pageSize));
   if (action === "financial-show") financialReportOptions = { ...financialReportOptions, shown: true, dateOpen: false, page: 0 };
+  if (action === "financial-show" && sharedWorkspace && selectedFinancialReport === "Cash Book") return refreshSharedWorkspace();
   if (action === "financial-view-hide") financialReportOptions = { ...financialReportOptions, shown: !financialReportOptions.shown };
   if (action === "financial-date") financialReportOptions = { ...financialReportOptions, dateOpen: !financialReportOptions.dateOpen };
   if (action === "financial-date-cancel") financialReportOptions = { ...financialReportOptions, dateOpen: false };

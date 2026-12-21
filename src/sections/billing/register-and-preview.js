@@ -22,6 +22,33 @@ function sumField(rows = [], field) {
 }
 
 function invoicePreview(bill) {
+  if (sharedWorkspace && bill?.saved && bill.returnType === "Sales Return" && bill.sharedFinancials) {
+    const totals = bill.sharedFinancials;
+    const lines = [
+      ...bill.ornamentLines.map((line) => ({ itemName: escapeHtml(line.itemName), qty: line.nos,
+        gross: line.gross, stone: line.stone, wastage: 0, net: line.netWeight, rate: line.goldRate,
+        va: line.va, makingCharge: line.salesMaking, tax: 0, amount: line.amount })),
+      ...bill.diamondLines.map((line) => ({ itemName: escapeHtml(line.barcode), qty: line.pcs,
+        gross: 0, stone: 0, wastage: 0, net: 0, rate: line.sellingRate, va: 0, makingCharge: 0, tax: 0, amount: line.amount }))
+    ];
+    return renderInvoiceCopy({ id: bill.id, date: escapeHtml(bill.date), time: escapeHtml(bill.time),
+      customer: escapeHtml(bill.customer), staffName: escapeHtml(bill.preparedBy), phone: escapeHtml(bill.phone),
+      address: escapeHtml(bill.address), rateSnapshot: [...new Set(lines.map(({ rate }) => rate))].join(", "),
+      lines, discount: totals.discount, taxAmount: totals.gst, amount: totals.invoiceTotal,
+      paid: totals.cashPayment, balance: totals.balance },
+    { table, grams, money, documentStatus: bill.reversal ? "Reversed" : "", paidLabel: "Cash Payment" });
+  }
+  if (sharedWorkspace && bill?.sharedFinancials) {
+    const totals = bill.sharedFinancials;
+    const lines = bill.lines.map((line) => ({ ...line, itemName: escapeHtml(line.itemName),
+      stone: line.colourStoneWt, wastage: 0, net: line.netWeight, rate: line.rateRtgs, va: 0, tax: 0 }));
+    return renderInvoiceCopy({ ...bill, lines, customer: escapeHtml(bill.customer), date: escapeHtml(bill.date),
+      time: escapeHtml(bill.time), staffName: escapeHtml(bill.preparedBy), paymentMode: escapeHtml(bill.paymentMode),
+      address: escapeHtml(bill.address), phone: escapeHtml(bill.phone),
+      rateSnapshot: [...new Set(bill.lines.map(({ rateRtgs }) => rateRtgs))].join(", "),
+      taxAmount: totals.gstAmount, amount: totals.billAmount, paid: totals.cash, balance: totals.balance },
+    { table, grams, money, documentStatus: bill.reversal ? "Reversed" : "" });
+  }
   if (sharedWorkspace && bill?.saved) {
     if (bill.type === "Purchase Return") {
       const lines = bill.sections.exchange.map((line) => ({ ...line, itemName: escapeHtml(line.itemName) }));

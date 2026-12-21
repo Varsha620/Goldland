@@ -1,8 +1,4 @@
 // Work Orders / Stock: atomic source documents and reversible stock movements.
-function workflowRound(value, digits=6) {
-  const part=dmdDecimal(value),factor=10n**BigInt(digits),sign=part.n<0n?-1n:1n,n=part.n*sign*factor;
-  return Number((n/part.d+(n%part.d*2n>=part.d?1n:0n))*sign)/Number(factor);
-}
 function workflowSum(lines,key){return workflowRound(lines.reduce((sum,line)=>sum+Number(line[key]||0),0));}
 function workflowKey(value){return String(value||'').trim().toUpperCase();}
 function operationalConfig(kind) {
@@ -391,15 +387,6 @@ document.addEventListener('input',event=>{
  }
  if(active==='Work Orders'||active==='Stock')updateOperationalTotalsPreview();
 });
-function goldDepositAmountWeights(line) {
- const next={...line};
- if(Number(next.amount||0)>0&&Number(next.rate||0)>0){
-   next.partyWeight=workflowRound(Number(next.amount)/Number(next.rate));
-   next.net=workflowRound(Number(next.touch||0)>0?next.partyWeight*100/Number(next.touch):next.partyWeight);
-   next.gross=workflowRound(next.net+Number(next.stone||0)+Number(next.mudless||0));
- }
- return next;
-}
 function operationalIsPrior(prior,current){
  const first=toDateInputValue(prior.date||''),second=toDateInputValue(current.date||'');
  if(first&&second&&first!==second)return first<second;

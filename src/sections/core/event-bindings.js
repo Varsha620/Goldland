@@ -1,12 +1,40 @@
 function bindEvents() {
   if (sharedWorkspace) {
+    if (active === "Purchase" && sharedPurchaseVariantView()) setupSharedPurchaseVariantFields();
+    if (sharedOpeningPending && active === "Stock" && stockView === OPENING_STOCK_VIEW) {
+      document.querySelectorAll("[data-opening-stock-date], [data-opening-stock-row]")
+        .forEach((field) => { field.disabled = true; });
+    }
+    if (active === "Barcode" && barcodeView === "Barcode Entry" && barcodeEntryDraft?.sharedReceipt) {
+      document.querySelectorAll("[data-be-header], [data-be-line], [data-be-cell], [data-be-remove], [data-be-command='add']")
+        .forEach((field) => { field.disabled = true; });
+    }
+    if (active === "Sales" && salesView === "Sales Return") {
+      document.querySelectorAll(".sales-return .classic-entry-grid input, .sales-return .classic-entry-grid select")
+        .forEach((field) => { field.disabled = true; });
+    }
+    if (active === "Accounts" && accountView === "Journal Voucher" && (sharedJournalSaved || sharedJournalPending)) {
+      document.querySelectorAll(".journal-voucher-shell input, .journal-voucher-shell select, .journal-voucher-shell textarea, .journal-voucher-shell .line-delete, .journal-voucher-shell .compact-action")
+        .forEach((field) => { field.disabled = true; });
+    }
     const documentKind = sharedStockDocumentKind();
     if (documentKind) setupSharedStockDocumentFields(documentKind);
-    if ((active === "Sales" && (currentSalesRecord()?.saved || sharedSalePending)) ||
+    if (active === "Sales" && salesView === "DMD Sales WholeSales") {
+      document.querySelectorAll('input[name="dmdReturnMode"]').forEach((field) => field.addEventListener("change", () => {
+        if (field.checked) currentSalesRecord().paymentMode = field.parentElement.textContent.trim();
+      }));
+    }
+    if (active === "Sales" && salesView === "DMD Return/DMD OP") setupSharedDiamondReturnFields();
+    if ((active === "Sales" && (currentSalesRecord()?.saved || sharedSalePending || sharedDiamondSalePending)) ||
         (active === "Purchase" && !documentKind && (sharedPurchaseDraft?.saved || sharedPurchasePending))) {
       document.querySelectorAll(".classic-billing-shell input, .classic-billing-shell select, .classic-billing-shell textarea").forEach((control) => {
         control.disabled = true;
       });
+      if (active === "Sales" && ["DMD Sales WholeSales", "DMD Return/DMD OP"].includes(salesView)) {
+        const shell = document.querySelector(".dmd-wholesale-shell, .dmd-return-shell");
+        shell?.querySelectorAll(".grid-add-button, .grid-delete").forEach((button) => { button.disabled = true; });
+        shell?.addEventListener("dblclick", (event) => event.stopImmediatePropagation(), true);
+      }
     }
     const lookup = document.querySelector("[data-shared-barcode]");
     const find = () => {
@@ -603,7 +631,8 @@ function bindEvents() {
       if (workOrderView === "Complimentary Item" && !["Complimentary Item Purchase", "Complimentary Item Issue"].includes(complimentaryView)) {
         complimentaryView = "Complimentary Item Purchase";
       }
-      render();
+      if (sharedWorkspace) renderScreen();
+      else render();
     });
   });
 
@@ -628,7 +657,7 @@ function bindEvents() {
 
   document.querySelectorAll("[data-billing-view]").forEach((button) => {
     button.addEventListener("click", () => {
-      if (sharedWorkspace && button.dataset.billingView !== "Sales") return;
+      if (sharedWorkspace && !["Sales", "Exchange"].includes(button.dataset.billingView)) return;
       billingView = button.dataset.billingView;
       render();
     });
@@ -762,9 +791,15 @@ function bindEvents() {
   applyPendingDiamondHandoff();
 
   document.onkeydown = (event) => {
+    if (sharedWorkspace && sharedScreenConnected() && sharedGoldKind(sharedStockDocumentKind()) && event.key === "F9") {
+      event.preventDefault();
+      return handleAction(stockView === "Gold Deposit" ? "save-gold-deposit" : "save-gold-withdrawal");
+    }
     if (sharedWorkspace && sharedScreenConnected() && active === "Sales" && event.key === "F9") {
       event.preventDefault();
-      saveSharedSale();
+      if (salesView === "DMD Sales WholeSales") handleAction("save-dmd-wholesale");
+      else if (salesView === "DMD Return/DMD OP") handleAction("save-dmd-return");
+      else saveSharedSale();
       return;
     }
     if (sharedWorkspace && sharedScreenConnected() && active === "Purchase" && event.key === "F9") {

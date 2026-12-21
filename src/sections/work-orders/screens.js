@@ -229,11 +229,11 @@ function sampleHeader(record, type) {
   return `
     <div class="transaction-entry-header sample-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input ${attr}="entryNo" value="${record.entryNo}" /><input type="date" ${attr}="date" value="${toDateInputValue(record.date)}" /></span></label>
-        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input ${attr}="refNo" value="${record.refNo}" /><input ${attr}="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input ${attr}="entryNo" value="${escapeHtml(record.entryNo)}" /><input type="date" ${attr}="date" value="${toDateInputValue(record.date)}" /></span></label>
+        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input ${attr}="refNo" value="${escapeHtml(record.refNo)}" /><input ${attr}="time" value="${escapeHtml(record.time)}" /></span></label>
       </div>
       <div class="sample-title-center">
-        <input ${attr}="sampleCode" value="${record.sampleCode}" />
+        <input ${attr}="sampleCode" value="${escapeHtml(record.sampleCode)}" />
         <strong>${type === "Return" ? "Sample Return" : "Sample Issue"}</strong>
       </div>
       <div class="classic-fields right">
@@ -275,9 +275,9 @@ function sampleRow(line, index, type) {
   return [
     index + 1,
     `<button class="mini-danger" data-action="${action}" data-index="${index}">X</button>`,
-    line.itemId || "",
-    line.barcode || "",
-    line.itemName || "",
+    escapeHtml(line.itemId || ""),
+    escapeHtml(line.barcode || ""),
+    escapeHtml(line.itemName || ""),
     numericValue(line.qty, 0),
     grams(line.gross),
     grams(line.stone),
@@ -294,7 +294,7 @@ function sampleBottom(record, totals, type) {
   const attr = type === "Return" ? "data-sample-return-field" : "data-sample-issue-field";
   return `
     <div class="sample-bottom">
-      <label class="sample-remarks"><span>Remarks</span><textarea ${attr}="remarks">${record.remarks}</textarea></label>
+      <label class="sample-remarks"><span>Remarks</span><textarea ${attr}="remarks">${escapeHtml(record.remarks)}</textarea></label>
       <label class="classic-check"><input type="checkbox" ${attr}="showRate" ${record.showRate ? "checked" : ""} /><span>Show Rate</span></label>
       <span></span>
       <label class="sample-total"><span>Total Amount</span><input value="${moneyValue(totals.totalAmount)}" readonly /></label>
@@ -332,11 +332,11 @@ function polishingHeader(record) {
   return `
     <div class="transaction-entry-header polishing-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-polishing-field="entryNo" value="${record.entryNo}" /><input type="date" data-polishing-field="date" value="${toDateInputValue(record.date)}" /></span></label>
-        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-polishing-field="refNo" value="${record.refNo}" /><input data-polishing-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-polishing-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input type="date" data-polishing-field="date" value="${toDateInputValue(record.date)}" /></span></label>
+        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-polishing-field="refNo" value="${escapeHtml(record.refNo)}" /><input data-polishing-field="time" value="${escapeHtml(record.time)}" /></span></label>
       </div>
       <div class="classic-fields right">
-        <label class="classic-check inline-check"><input type="checkbox" data-polishing-field="hasParty" ${record.hasParty ? "checked" : ""} /><span>Party Name</span><select data-polishing-field="partyName">${partyOptions.map((option) => `<option ${option === record.partyName ? "selected" : ""}>${option}</option>`).join("")}</select></label>
+        <label class="classic-check inline-check"><input type="checkbox" data-polishing-field="hasParty" ${record.hasParty ? "checked" : ""} /><span>Party Name</span><select data-polishing-field="partyName">${partyOptions.map((option) => `<option ${option === record.partyName ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select></label>
         <label class="classic-field split-field"><span>Prepared By</span><span class="field-pair staff-pair"><input class="classic-code" value="${staffCodeForName(record.preparedBy)}" readonly />${employeeDropdown("preparedBy", record.preparedBy, "data-polishing-field")}</span></label>
       </div>
     </div>
@@ -368,9 +368,9 @@ function polishingRow(line, index) {
   return [
     `<button class="mini-danger" data-action="delete-polishing-line" data-index="${index}">X</button>`,
     index + 1,
-    line.itemId || "",
-    line.barcode || "",
-    line.itemName || "",
+    escapeHtml(line.itemId || ""),
+    escapeHtml(line.barcode || ""),
+    escapeHtml(line.itemName || ""),
     numericValue(line.qty, 0),
     grams(line.gross),
     grams(line.stone),
@@ -410,16 +410,16 @@ function polishingStoneRow(line, index) {
   return [
     `<button class="mini-danger" data-action="delete-polishing-stone" data-index="${index}">X</button>`,
     index + 1,
-    line.code || "",
-    line.barcode || "",
-    line.colorType || "",
-    line.colorScale || "",
-    line.shape || "",
-    line.cut || "",
-    line.clarity || "",
-    line.sieveSize || "",
+    escapeHtml(line.code || ""),
+    escapeHtml(line.barcode || ""),
+    escapeHtml(line.colorType || ""),
+    escapeHtml(line.colorScale || ""),
+    escapeHtml(line.shape || ""),
+    escapeHtml(line.cut || ""),
+    escapeHtml(line.clarity || ""),
+    escapeHtml(line.sieveSize || ""),
     numericValue(line.caratCent),
-    line.ct || "",
+    escapeHtml(line.ct || ""),
     numericValue(line.pcs, 0),
     money(line.purchaseRate),
     money(line.sellingRate),
@@ -430,7 +430,7 @@ function polishingStoneRow(line, index) {
 function polishingBottom(record, totals) {
   return `
     <div class="polishing-bottom">
-      <label class="sample-remarks"><span>Remarks</span><textarea data-polishing-field="remarks">${record.remarks}</textarea></label>
+      <label class="sample-remarks"><span>Remarks</span><textarea data-polishing-field="remarks">${escapeHtml(record.remarks)}</textarea></label>
       <div class="polishing-totals">
         <span>Total Net Weight</span><input value="${grams(totals.net)}" readonly />
         <span>Stone Amount</span><input value="${moneyValue(totals.stoneAmount)}" readonly />
@@ -1267,13 +1267,13 @@ function smithDropdown(field, value, attr) {
 function jewellerDropdown(field, value, attr) {
   const options = (state.parties || []).filter((party) => party.type === "Jeweller").map((party) => party.name).filter(Boolean);
   const list = options.length ? ["", ...options] : ["", "Babu Jeweller", "MJ GOLD", "A J C M GOLD"];
-  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function employeeDropdown(field, value, attr) {
   const options = (state.staffs || []).map((staff) => staff.name).filter(Boolean);
   const list = options.length ? ["", ...options] : ["", "BIJU GEORGE", "ABDUL SALAM AP"];
-  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function readonlyEmployeeDropdown(value = "") {
@@ -1664,7 +1664,7 @@ function dmdReturn() {
   state.dmdReturns ||= [normalizeDmdReturnBill()];
   state.dmdReturns[0] = normalizeDmdReturnBill(state.dmdReturns[0]);
   const bill = state.dmdReturns[0];
-  const totals = dmdReturnFinancials(bill);
+  const totals = bill.sharedFinancials || dmdReturnFinancials(bill);
   return `
     <section class="classic-billing-shell clean-entry-shell panel dmd-return-shell">
       <div class="entry-actions body-toolbar">
@@ -1692,7 +1692,7 @@ function dmdWholesale() {
   state.dmdWholesales ||= [normalizeDmdWholesaleBill()];
   state.dmdWholesales[0] = normalizeDmdWholesaleBill(state.dmdWholesales[0]);
   const bill = state.dmdWholesales[0];
-  const totals = dmdWholeSalesClassicFinancials(bill);
+  const totals = bill.sharedFinancials || dmdWholeSalesClassicFinancials(bill);
   return `
     <section class="classic-billing-shell clean-entry-shell panel dmd-wholesale-shell">
       <div class="entry-actions body-toolbar">

@@ -2,11 +2,13 @@ const modes = ["cash", "gpay", "card", "bank", "other"];
 
 export function readPilotReconciliation(db) {
   const invoices = db.prepare(`
-    SELECT s.sale_id AS id, s.total_paise AS totalPaise, d.lines, p.snapshot,
+    SELECT s.sale_id AS id, COALESCE(json_extract(x.snapshot, '$.totalPaise'), s.total_paise) AS totalPaise,
+           d.lines, p.snapshot, x.snapshot AS trade,
            COALESCE(t.discount_paise, 0) AS discountPaise, r.sale_id IS NOT NULL AS reversed
     FROM sales s LEFT JOIN sale_invoice_details d USING (sale_id)
     LEFT JOIN sale_payments p USING (sale_id) LEFT JOIN sale_reversals r USING (sale_id)
     LEFT JOIN sale_terms t USING (sale_id)
+    LEFT JOIN pilot_sale_trade x USING (sale_id)
     ORDER BY s.sale_id
   `).iterate();
   const sales = { posted: 0, reversed: 0, invoicedPaise: 0, receivedPaise: 0, duePaise: 0, refundDuePaise: 0 };
@@ -15,7 +17,9 @@ export function readPilotReconciliation(db) {
   for (const invoice of invoices) {
     const lines = JSON.parse(invoice.lines ?? "null");
     const payment = JSON.parse(invoice.snapshot ?? "null");
-    if (!lines || lines.reduce((sum, { amount }) => sum + Math.round(amount * 100), 0) - invoice.discountPaise !== invoice.totalPaise) {
+    const trade = JSON.parse(invoice.trade ?? "null");
+    const sum = (rows = []) => rows.reduce((total, { amount }) => total + Math.round(amount * 100), 0);
+    if (!lines || sum(lines) - sum(trade?.exchangeLines) - sum(trade?.returnLines) - invoice.discountPaise !== invoice.totalPaise) {
       exceptions.push({ source: invoice.id, issue: "Invoice amount differs from its saved lines." });
     }
     const received = modes.reduce((sum, mode) => sum + (payment?.breakup[mode] ?? 0), 0);
@@ -40,12 +44,16 @@ export function readPilotReconciliation(db) {
     SELECT COUNT(*) AS tags, COALESCE(SUM(s.gross_units - s.stone_units), 0) AS netUnits,
       COUNT(a.barcode) AS soldTags, COALESCE(SUM(CASE WHEN a.barcode IS NOT NULL THEN s.gross_units - s.stone_units ELSE 0 END), 0) AS soldNetUnits,
       COUNT(w.barcode) AS pendingWorkTags, COALESCE(SUM(CASE WHEN w.barcode IS NOT NULL THEN s.gross_units - s.stone_units ELSE 0 END), 0) AS pendingWorkNetUnits,
-      COUNT(h.barcode) AS removedTags, COALESCE(SUM(CASE WHEN h.barcode IS NOT NULL THEN s.gross_units - s.stone_units ELSE 0 END), 0) AS removedNetUnits,
-      COALESCE(SUM(a.barcode IS NULL AND w.barcode IS NULL AND h.barcode IS NULL), 0) AS availableTags,
-      COALESCE(SUM(CASE WHEN a.barcode IS NULL AND w.barcode IS NULL AND h.barcode IS NULL THEN s.gross_units - s.stone_units ELSE 0 END), 0) AS availableNetUnits
+      COALESCE(SUM(h.barcode IS NOT NULL OR ir.intake_id IS NOT NULL), 0) AS removedTags,
+      COALESCE(SUM(CASE WHEN h.barcode IS NOT NULL OR ir.intake_id IS NOT NULL THEN s.gross_units - s.stone_units ELSE 0 END), 0) AS removedNetUnits,
+      COALESCE(SUM(a.barcode IS NULL AND w.barcode IS NULL AND h.barcode IS NULL AND ir.intake_id IS NULL), 0) AS availableTags,
+      COALESCE(SUM(CASE WHEN a.barcode IS NULL AND w.barcode IS NULL AND h.barcode IS NULL AND ir.intake_id IS NULL
+        THEN s.gross_units - s.stone_units ELSE 0 END), 0) AS availableNetUnits
     FROM tagged_stock s LEFT JOIN sale_tags a USING (barcode)
     LEFT JOIN pilot_work_tags w ON w.barcode = s.barcode AND w.return_id IS NULL
     LEFT JOIN pilot_stock_holds h ON h.barcode = s.barcode
+    LEFT JOIN stock_intake_tags it ON it.barcode = s.barcode
+    LEFT JOIN pilot_intake_reversals ir ON ir.intake_id = it.intake_id
   `).get();
   if (stock.tags !== stock.soldTags + stock.pendingWorkTags + stock.availableTags + stock.removedTags ||
       stock.netUnits !== stock.soldNetUnits + stock.pendingWorkNetUnits + stock.availableNetUnits + stock.removedNetUnits) {

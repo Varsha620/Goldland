@@ -9,23 +9,6 @@ function normalizeStock(item) {
   };
 }
 
-const OPENING_STOCK_DESCRIPTIONS = [
-  "Gold Ornaments",
-  "Pure Gold",
-  "Old Gold",
-  "Diamond 18Ct",
-  "Diamond Nos Item",
-  "Diamond Ct",
-  "Silver",
-  "Old Silver",
-  "Other",
-  "Watch",
-  "Stone",
-  "Jeweller",
-  "Smith",
-  "Refiner"
-];
-
 function financialYearOpeningDate() {
   const now = new Date();
   const year = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
@@ -90,15 +73,7 @@ function openingStockTotals(record = {}) {
 }
 
 function recalculateOpeningStockLine(line = {}) {
-  const next = { ...line };
-  next.weight = Number(next.weight || 0);
-  next.stone = Number(next.stone || 0);
-  next.netWeight = Math.max(0, next.weight - next.stone);
-  next.rate = Number(next.rate || 0);
-  next.percent = Number(next.percent || 0);
-  next.amount = next.netWeight * next.rate;
-  next.pureWeight = (next.netWeight * next.percent) / 100;
-  return normalizeOpeningStockLine(next);
+  return normalizeOpeningStockLine(calculateOpeningStockLine(line));
 }
 
 function defaultStockAdjustmentLine() {
@@ -187,28 +162,7 @@ function defaultGoldDepositLine() {
 }
 
 function normalizeGoldDepositLine(line = {}) {
-  const gross = Number(line.gross || 0);
-  const stone = Number(line.stone || 0);
-  const mudless = Number(line.mudless || line.mudLess || 0);
-  const net = Math.max(0, Number(line.net ?? gross - stone - mudless));
-  const touch = Number(line.touch || 0);
-  const partyWeight = Number(line.partyWeight ?? line.prtyWgt ?? (touch ? net * touch / 100 : net));
-  const rate = Number(line.rate ?? activeGoldRate());
-  const amount = line.amount === undefined ? dmdMoneyTerms([[partyWeight,rate]]) : dmdMoneySum([line.amount]);
-  return {
-    id: line.id || crypto.randomUUID(),
-    itemId: line.itemId || line.idCode || "OG",
-    itemName: line.itemName || "OLD GOLD",
-    gross,
-    stone,
-    mudless,
-    net,
-    touch,
-    partyWeight,
-    rate,
-    amount,
-    active: line.active !== false
-  };
+  return normalizeGoldDepositLineValues({ ...line, id: line.id || crypto.randomUUID(), rate: line.rate ?? activeGoldRate() });
 }
 
 function defaultGoldDeposit(type = "Deposit") {
@@ -248,15 +202,3 @@ function normalizeGoldDeposit(record = {}, fallbackType = "Deposit") {
     lines
   };
 }
-
-function goldDepositFinancials(record = {}) {
-  const lines = (record.lines || []).filter((line) => line.active !== false);
-  return {
-    totalWeight: sumField(lines, "partyWeight"),
-    totalAmount: dmdMoneySum(lines.map(line=>line.amount||0)),
-    gross: sumField(lines, "gross"),
-    stone: sumField(lines, "stone"),
-    net: sumField(lines, "net")
-  };
-}
-
