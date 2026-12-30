@@ -16,6 +16,18 @@ For reviewing from three shop computers with shared data, use the same hosted HT
 
 ## January updates
 
+### Update the portable demo on the accountant PC
+
+The v0.1.5 to v0.1.6 upgrade was tested with a saved invoice, payment, stock deduction and all three original demo logins. They carried over when both extracted releases used the same data folder.
+
+1. Use the same accountant PC and Windows account. Close the old Goldland command window.
+2. Paste `%LOCALAPPDATA%\Goldland` into File Explorer. Copy the `JanuaryDemo` folder to a safe place for backup. Leave the original folder in place.
+3. Right-click the new ZIP and choose **Extract All**. Extract it to a new folder alongside the previous release.
+4. Open the new folder and double-click **Start Goldland Demo**.
+5. Use the existing username and password. Reopen a previously saved bill and check its barcode in **Stock Register**.
+
+If the login or bill is missing, stop before entering any new transactions and contact support.
+
 ### Render deployment settings
 
 Create a Render Node Web Service connected to a private Goldland repository and select a paid instance with a persistent disk mounted at `/var/data`. Turn off automatic deploys during the trial. Use Node 22, build command `npm run build`, and start command `npm run demo:january -- --prepare-only && npm start`. Render terminates HTTPS.

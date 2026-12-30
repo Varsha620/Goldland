@@ -1087,6 +1087,22 @@ export function openSalesStore(path) {
           party.type === "Supplier" && (party.customerCode || party.id) === supplierId);
         if (!supplier) throw new SaleConflict("Select a current shared supplier.");
         const direct = kind === "direct";
+        const reserved = new Set(direct ? [] : lines.map((line) => line?.barcode?.trim().toUpperCase()).filter(Boolean));
+        let sequence = 1;
+        if (!direct && lines.some((line) => !line?.barcode?.trim())) {
+          const { next } = db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(barcode, 4) AS INTEGER)), 0) + 1 AS next
+            FROM tagged_stock WHERE barcode GLOB 'PI-[0-9]*'
+              AND SUBSTR(barcode, 4) NOT GLOB '*[^0-9]*' AND LENGTH(barcode) BETWEEN 9 AND 15`).get();
+          sequence = next;
+        }
+        const nextBarcode = () => {
+          let code;
+          do {
+            code = `PI-${String(sequence++).padStart(6, "0")}`;
+          } while (reserved.has(code) || findTag.get(code) || diamondStock.has(code) || goldDeposits.has(code) || refinery.hasOutput(code));
+          reserved.add(code);
+          return code;
+        };
         const numericFields = direct ? ["gross", "stone", "rate", "stoneCharge", "mcPerGm", "totalMc", "taxPct", "cessPct"] :
           ["gross", "stone", "rate", "mudLess", "lessPct", "lessWeight", "touchPct", "touchLess",
             "rateLessPct", "stoneCharge", "va", "taxPct", "cessPct", "discount"];
@@ -1096,7 +1112,8 @@ export function openSalesStore(path) {
               line.gross <= 0 || line.stone > line.gross || numericFields.some((key) => line[key] !== undefined &&
                 (!Number.isFinite(line[key]) || line[key] < 0))) throw new TypeError("Enter valid values for one item or one pair per barcode.");
           const inputs = Object.fromEntries(numericFields.filter((key) => line[key] !== undefined).map((key) => [key, line[key]]));
-          const item = { ...inputs, qty: line.qty, barcode: (direct ? `DP-${id}-${index + 1}` : requiredText(line.barcode, "Barcode")).toUpperCase(),
+          const item = { ...inputs, qty: line.qty, barcode: direct ? `DP-${id}-${index + 1}`.toUpperCase() :
+            line.barcode?.trim() ? requiredText(line.barcode, "Barcode").toUpperCase() : nextBarcode(),
             itemName: line.itemName.trim(), description: typeof line.description === "string" ? line.description : "",
             itemId: typeof line.itemId === "string" ? line.itemId : "", ...(typeof line.item === "string" && { item: line.item }) };
           return direct ? calculateDirectPurchaseLine({ ...item, _editedField: line._editedField }) : calculateBillLine(item, "purchase");

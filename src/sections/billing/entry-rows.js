@@ -205,6 +205,7 @@ function purchaseEntryRow(line) {
   return [
     selectCell("item", line.item || "", ["", "OG", "GLD", "DMD", "SLV"]),
     editCell("itemName", line.itemName || ""),
+    ...(sharedWorkspace ? [editCell("barcode", escapeHtml(line.barcode || ""))] : []),
     editCell("qty", numericValue(line.qty, 0), "decimal"),
     editCell("gross", numericValue(line.gross), "decimal"),
     editCell("stone", numericValue(line.stone), "decimal"),
@@ -225,7 +226,7 @@ function purchaseEntryRow(line) {
 }
 
 function purchaseRow(line, index) {
-  return [deleteLineButton("exchange", line.id, "purchase"), index + 1, escapeHtml(line.itemName), line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), line.taxPct, money(line.tax), money(line.amount || line.itemTotal)];
+  return [deleteLineButton("exchange", line.id, "purchase"), index + 1, escapeHtml(line.itemName), ...(sharedWorkspace ? [escapeHtml(line.barcode || "")] : []), line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), line.taxPct, money(line.tax), money(line.amount || line.itemTotal)];
 }
 
 function purchaseReturnEntryRow(line) {

@@ -1696,8 +1696,12 @@ async function saveSharedPurchase() {
       const reference = header.refNo.trim() || header.entryNo.trim() || draft.id;
       const keys = ["addition", "discount", "cess", "tdsTcs", "roundOff", "cashPayment"];
       const amounts = Object.fromEntries(keys.filter((key) => draft[key] !== undefined).map((key) => [key, Number(draft[key])]));
-      const lines = draft.sections.exchange.map((line, index) => ({ ...line,
-        barcode: (!draft.sharedEditOf && line.barcode) || `PI-${draft.id}-${index + 1}` }));
+      const original = sharedPurchaseRecords.find(({ id }) => id === draft.sharedEditOf);
+      const oldBarcodes = new Set((original?.sections.exchange || []).map(({ barcode }) => barcode.toUpperCase()));
+      const lines = draft.sections.exchange.map((line) => {
+        const barcode = (line.barcode || "").trim().toUpperCase();
+        return { ...line, barcode: oldBarcodes.has(barcode) ? "" : barcode };
+      });
       sharedPurchasePending = { id: draft.id, supplierId, reference, lines, amounts, header };
     }
     const path = bill.sharedEditOf ? `/api/pilot/purchases/${encodeURIComponent(bill.sharedEditOf)}/replace` : "/api/pilot/purchases";

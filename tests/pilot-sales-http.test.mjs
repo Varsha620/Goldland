@@ -441,6 +441,17 @@ test("pilot routes post a server-priced sale, enforce staff permissions and audi
     const { integrity, missingReferences, invalidTotals, sales: saleCount, purchases, stockTags, journals } = diagnostics.body.diagnostics;
     assert.deepEqual({ integrity, missingReferences, invalidTotals }, { integrity: true, missingReferences: 0, invalidTotals: 0 });
     assert.equal(diagnostics.body.diagnostics.duplicateBarcodes, 0);
+    const receipt = { ...regularPurchase, id: "short-barcode-purchase", reference: "SHORT-CODES",
+      header: { ...regularPurchase.header, entryNo: "SHORT-CODES" },
+      lines: [{ ...regularPurchase.lines[0], barcode: "" }, { ...regularPurchase.lines[0], barcode: "my-bangle-01" }] };
+    const short = await request(purchasePath, { token: admin, body: receipt });
+    assert.equal(short.status, 200);
+    assert.match(short.body.purchase.lines[0].barcode, /^PI-\d{6}$/);
+    assert.equal(short.body.purchase.lines[1].barcode, "MY-BANGLE-01");
+    assert.deepEqual(await request(purchasePath, { token: admin, body: receipt }), short);
+    assert.equal((await request(purchasePath, { token: admin, body: {
+      ...receipt, id: "duplicate-custom-code", reference: "OTHER-CODES"
+    } })).status, 409);
     assert.ok(saleCount > 0 && purchases > 0 && stockTags > 0 && journals > 0);
     const audit = await request(auditPath, { token: admin });
     assert.equal(audit.status, 200);

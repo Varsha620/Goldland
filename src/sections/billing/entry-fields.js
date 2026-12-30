@@ -608,11 +608,11 @@ function returnColumns() {
 }
 
 function purchaseEntryColumns() {
-  return ["ID", "Item", "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Wght", "Stn Charge", "RateLess%", "Rate", "Tax%", "Tax Amt", "Item Total", "Add"];
+  return ["ID", "Item", ...(sharedWorkspace ? ["Barcode"] : []), "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Wght", "Stn Charge", "RateLess%", "Rate", "Tax%", "Tax Amt", "Item Total", "Add"];
 }
 
 function purchaseColumns() {
-  return ["X", "#", "Item Name", "Qty", "Gross Wght", "Stone Wght", "Mud Less", "Less %", "Wght Less", "Touch %", "Touch Less", "Net Wght", "Stone Chge", "Rate%", "Rate", "Tax%", "TaxAmt", "Amount"];
+  return ["X", "#", "Item Name", ...(sharedWorkspace ? ["Barcode"] : []), "Qty", "Gross Wght", "Stone Wght", "Mud Less", "Less %", "Wght Less", "Touch %", "Touch Less", "Net Wght", "Stone Chge", "Rate%", "Rate", "Tax%", "TaxAmt", "Amount"];
 }
 
 function purchaseReturnEntryColumns() {

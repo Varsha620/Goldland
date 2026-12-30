@@ -510,7 +510,8 @@ export function createPilotSalesRoutes({ auth, sales, origin, recovery }) {
               typeof body.supplierId !== "string" || !body.supplierId.trim() || body.supplierId.length > 120 ||
               typeof body.reference !== "string" || !body.reference.trim() || body.reference.length > 100 ||
               !Array.isArray(body.lines) || !body.lines.length || body.lines.length > 50 ||
-              (direct ? !validDirectHeader(body.header) || !validDirectAmounts(amounts) : !validBarcodes(body.lines.map((line) => line?.barcode), 50)) ||
+              (direct ? !validDirectHeader(body.header) || !validDirectAmounts(amounts) :
+                body.lines.some((line) => typeof line?.barcode !== "string" || line.barcode.length > 100)) ||
               !amounts || Object.keys(amounts).some((key) => !keys.includes(key) || !Number.isFinite(amounts[key]))) {
             reply(res, 400, { error: "Invalid tagged purchase invoice." });
           } else {
