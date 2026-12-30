@@ -13,6 +13,28 @@ const database = join(folder, "sample.sqlite");
 const port = process.env.PORT || "4183";
 const prepareOnly = process.argv.includes("--prepare-only");
 const hosted = process.env.GOLDLAND_RENDER_HTTPS === "1";
+const reset = process.argv.includes("--reset-passwords");
+const demoAccounts = [
+  { username: "demo-office", role: "admin" },
+  { username: "demo-billing-1", role: "billing" },
+  { username: "demo-billing-2", role: "billing" }
+];
+if (reset) {
+  if (hosted) throw new Error("Password reset is available only on the local demo.");
+  await import("node:fs/promises").then(({ access }) => access(database));
+  const auth = openStaffAuth(database);
+  try {
+    for (const { username } of demoAccounts) {
+      const password = randomBytes(18).toString("base64url");
+      await auth.resetPassword(username, password);
+      console.log(`${username}  ${password}`);
+    }
+    console.log("Save these passwords privately. Previous passwords and sessions no longer work.");
+  } finally {
+    auth.close();
+  }
+  process.exit(0);
+}
 if (hosted && (!prepareOnly || resolve(process.env.GOLDLAND_PILOT_DB || ".") !== database)) {
   throw new Error("For Render, prepare the sample database at the configured persistent path.");
 }
@@ -32,11 +54,9 @@ if (created) {
   const auth = openStaffAuth(database);
   const masters = openMasterStore(database);
   const sales = openSalesStore(database);
-  const accounts = [
-    { username: "demo-office", role: "admin" },
-    { username: "demo-billing-1", role: "billing" },
-    { username: "demo-billing-2", role: "billing" }
-  ].map((account, index) => ({ ...account, password: hosted ? hostedPasswords[index] : randomBytes(18).toString("base64url") }));
+  const accounts = demoAccounts.map((account, index) => ({
+    ...account, password: hosted ? hostedPasswords[index] : randomBytes(18).toString("base64url")
+  }));
   try {
     for (const account of accounts) await auth.createAccount(account);
     const snapshot = masters.read();
@@ -61,6 +81,10 @@ if (created) {
 }
 
 if (!prepareOnly) {
+  if (!created) {
+    console.log(`Demo usernames: ${demoAccounts.map(({ username }) => username).join(", ")}`);
+    console.log("Use your existing demo password. If forgotten, close Goldland and run Reset Demo Passwords.");
+  }
   const env = { ...process.env, PORT: port, GOLDLAND_LOCAL_DEMO: "1", GOLDLAND_LOCAL_DEMO_DB: database };
   delete env.GOLDLAND_RECOVERY_DIR;
   delete env.GOLDLAND_RECOVERY_KEY;

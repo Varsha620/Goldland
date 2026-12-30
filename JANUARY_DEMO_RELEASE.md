@@ -28,6 +28,8 @@ The v0.1.5 to v0.1.6 upgrade was tested with a saved invoice, payment, stock ded
 
 If the login or bill is missing, stop before entering any new transactions and contact support.
 
+The updated launcher lists the demo usernames on each start. Existing passwords carry over. If they are forgotten, close the local demo and double-click **Reset Demo Passwords**. This replaces the three demo passwords, signs out their active sessions and preserves bills and stock. Save the newly displayed passwords privately.
+
 ### Render deployment settings
 
 Create a Render Node Web Service connected to a private Goldland repository and select a paid instance with a persistent disk mounted at `/var/data`. Turn off automatic deploys during the trial. Use Node 22, build command `npm run build`, and start command `npm run demo:january -- --prepare-only && npm start`. Render terminates HTTPS.

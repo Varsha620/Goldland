@@ -97,6 +97,22 @@ try {
   assert.deepEqual(reopened.data, posted.data);
   const stock = await call("/api/pilot/stock-register", { cookie: office });
   assert.equal(stock.data.stock.find(({ barcode }) => barcode === barcodes[0]).qty, 0);
+  if (process.argv.includes("--test-reset")) {
+    const output = execFileSync(process.execPath, ["--preserve-symlinks-main", "scripts/start-january-demo.mjs", "--reset-passwords"],
+      { cwd: resolve(next), env: { ...process.env, GOLDLAND_JANUARY_DATA: folder }, encoding: "utf8" });
+    assert.equal((await call("/api/staff/session", { cookie: office })).status, 401);
+    assert.equal((await call("/api/staff/sign-in", { body: { username: "demo-office", password: passwords.get("demo-office") } })).status, 401);
+    for (const line of output.split(/\r?\n/).filter((line) => line.startsWith("demo-"))) {
+      const [username, password] = line.split(/\s+/);
+      passwords.set(username, password);
+    }
+    const resetOffice = await signIn("demo-office");
+    await signIn("demo-billing-1");
+    await signIn("demo-billing-2");
+    assert.deepEqual((await call("/api/pilot/sales/https-upgrade-sale", { cookie: resetOffice })).data, posted.data);
+    assert.deepEqual((await call("/api/pilot/stock-register", { cookie: resetOffice })).data, stock.data);
+    console.log("All three reset logins passed; previous password and session rejected; invoice and stock preserved.");
+  }
   console.log(`${localHttp ? "Laptop" : "HTTPS"} upgrade passed. Three original logins, invoice, payment and stock persisted across releases.`);
 } finally {
   await stop();

@@ -18,6 +18,10 @@ This is the separate list for end-of-build review. Independent implementation an
 
 ## Independent work
 
+- Keep Purchase Invoice automatic barcodes in the current `PI-000001` sequence pending client review. Confirm whether they want item-code prefixes, one barcode per piece, and how staff record individual weights when receiving several pieces on one purchase line. Keep existing labels and the approved pair workflow until that decision is made.
+
+- At the end of development, make the Dashboard functional using verified shared SQLite records. Reconcile each displayed figure against its source report and confirm date filters and staff permissions before rollout.
+
 - Audit each sidebar entry for shared data, permissions, save, reopening, search, print, and cross-session visibility where applicable.
 - Continue connecting screens with an established layout and a known SQLite source.
 - Record demonstrated discrepancies with expected and actual values for approval before altering a layout or calculation.

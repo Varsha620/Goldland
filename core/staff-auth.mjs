@@ -68,6 +68,24 @@ export function openStaffAuth(path) {
       const hash = await deriveKey(password, salt, 64);
       createAccount.run(name, role, salt, hash);
     },
+    async resetPassword(username, password) {
+      const name = normalizeUsername(username);
+      if (passwordLength(password) < 15 || passwordLength(password) > 256) throw new RangeError("Use a password from 15 to 256 bytes.");
+      const salt = randomBytes(16);
+      const hash = await deriveKey(password, salt, 64);
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (!db.prepare("UPDATE staff_accounts SET salt = ?, password_hash = ? WHERE username = ?").run(salt, hash, name).changes) {
+          throw new Error("Demo account not found.");
+        }
+        db.prepare("DELETE FROM staff_sessions WHERE username = ?").run(name);
+        audit(name, "Local staff password reset");
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
     async signIn({ username, password }) {
       const name = normalizeUsername(username);
       if (!name || name.length > 64 || passwordLength(password) === 0 || passwordLength(password) > 256) return null;

@@ -43,6 +43,13 @@ if (portable) {
     String.raw`"%~dp0runtime\node.exe" --preserve-symlinks-main scripts\start-january-demo.mjs --open-browser`,
     'if errorlevel 1 pause', ""
   ].join("\r\n"));
+  await writeFile(join(staging, "Reset Demo Passwords.cmd"), [
+    "@echo off", "setlocal", 'cd /d "%~dp0"', 'set "GOLDLAND_RENDER_HTTPS="',
+    'choice /M "Reset all three local demo passwords. Close Goldland before continuing. Proceed"',
+    'if errorlevel 2 exit /b 0',
+    String.raw`"%~dp0runtime\node.exe" --preserve-symlinks-main scripts\start-january-demo.mjs --reset-passwords`,
+    "pause", ""
+  ].join("\r\n"));
   await writeFile(join(staging, "READ ME FIRST.txt"), [
     "GOLDLAND SAMPLE DEMO - Windows x64",
     "", "1. Extract the entire ZIP. Open the extracted folder.",
@@ -52,7 +59,16 @@ if (portable) {
     "5. Use demo-office for the office screens. Try TRAINING-RING-01 in Sales Invoice.",
     "", "To stop the demo, press Ctrl+C in its window.",
     "To restart, double-click the launcher and reuse the same login.",
+    "If you forgot the passwords, close Goldland and double-click Reset Demo Passwords.",
+    "The reset replaces all three demo passwords and signs out those accounts. Bills and stock stay in place.",
     String.raw`The demo stores sample data separately under %LOCALAPPDATA%\Goldland\JanuaryDemo.`,
+    "", "UPDATING AN EXISTING DEMO",
+    "1. Stop Goldland and use the same PC and Windows account.",
+    String.raw`2. In File Explorer, open %LOCALAPPDATA%\Goldland and copy JanuaryDemo to a safe place. Leave the original in place.`,
+    "3. Extract this ZIP to a new folder alongside the old release.",
+    "4. Double-click Start Goldland Demo in the new folder and use your existing login.",
+    "5. Reopen an older invoice and check Stock Register. If anything is missing, stop and contact support.",
+    "", "For a Purchase Invoice, leave the barcode blank for an automatic PI-000001 style code, or type your own.",
     "Use only sample records. The shared shop trial is configured separately.", ""
   ].join("\r\n"));
 }
