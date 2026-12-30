@@ -21,6 +21,24 @@ function schemes() {
   `;
 }
 
+const accountLedgerHeaders = ["Date", "Voucher No", "Ledger", "Particular", "Debit Amt", "Credit Amt", "Balance", "Cr/Dr"];
+
+function sharedAccountRegisterRows() {
+  const candidates = ledgerAccountCandidates();
+  const running = new Map(candidates.map(({ key, opening }) => [key, opening]));
+  const rows = candidates.filter(({ opening }) => opening !== 0).map(({ name, opening }) => ({
+    date: "", vouNo: "0", account: name, particular: "Day Opening", debit: Math.max(0, opening),
+    credit: Math.max(0, -opening), balance: opening
+  }));
+  for (const row of sharedAccountLedgerRows) {
+    const key = row.account.trim().toLowerCase();
+    const balance = (running.get(key) ?? 0) + row.debit - row.credit;
+    running.set(key, balance);
+    rows.push({ ...row, balance });
+  }
+  return rows.reverse();
+}
+
 function accounts() {
   const accountBody = accountView === "Account Ledger" ? `
     <section class="panel">
@@ -31,7 +49,10 @@ function accounts() {
           <button class="secondary" data-action="export-report">Export</button>
         </div>
       </div>
-      ${table(["Date", "Voucher No", "Ledger", "Particular", "Debit Amt", "Credit Amt", "Balance", "Cr/Dr"], state.accounts.map((a) => [a.date, a.vouNo, a.ledger, a.particular, money(a.debit), money(a.credit), money(a.balance), a.crdr]))}
+      ${table(accountLedgerHeaders, sharedWorkspace ? sharedAccountRegisterRows().map((a) => [
+        escapeHtml(a.date), escapeHtml(a.vouNo), escapeHtml(a.account), escapeHtml(a.particular),
+        money(a.debit), money(a.credit), money(a.balance), a.balance < 0 ? "Cr" : "Dr"
+      ]) : state.accounts.map((a) => [a.date, a.vouNo, a.ledger, a.particular, money(a.debit), money(a.credit), money(a.balance), a.crdr]))}
     </section>
   ` : accountActionPage(accountView);
   return `
@@ -43,7 +64,8 @@ function accounts() {
 const SCHEME_CASH_BANKS = ["Cash in Hand", "Canara Bank Edakkara", "Federal Bank Edakkara", "FEDERAL BANK EDAKKARA NEW", "Upi Payment", "Scheme Cash", "NILAMBUR CO-OPERATIVE URBAN BANK"];
 
 function nextSchemeVoucherNo() {
-  const max = Math.max(0, ...(state.schemeCollections || []).map((item) => Number(String(item.voucherNo || "").replace(/\D/g, "")) || 0));
+  const vouchers = sharedWorkspace ? sharedSchemeVoucherHistory.collection : state.schemeCollections || [];
+  const max = Math.max(0, ...vouchers.map((item) => Number(String(item.voucherNo || "").replace(/\D/g, "")) || 0));
   return String(max + 1).padStart(5, "0");
 }
 
@@ -108,23 +130,26 @@ function captureSchemeCollectionHeader() {
 
 function schemeMemberForCollection(form) {
   const id = form.elements.headId.value.trim().toUpperCase(), book = form.elements.book.value.trim().toUpperCase();
+  if (sharedWorkspace) return sharedSchemeBook(id, book);
   return (state.schemes || []).find((item) => item.memberId.toUpperCase() === id || item.book.toUpperCase() === book);
 }
 
 function addSchemeCollectionLine() {
   const form = document.querySelector("[data-scheme-collection-form]"); if (!form) return;
-  const member = schemeMemberForCollection(form); if (!member) return toast("Select a valid active scheme member.");
+  const member = schemeMemberForCollection(form); if (!member || (sharedWorkspace && !member.active)) return toast("Select a valid active scheme member.");
   const amount = Number(form.elements.amount.value || 0); if (amount <= 0) return toast("Enter a collection amount greater than zero.");
   const record = captureSchemeCollectionHeader();
-  const rate = Number(record.goldRate || 0), weight = rate > 0 ? amount / rate : 0;
+  const rate = Number(record.goldRate || 0), weight = schemeWeight(amount, rate);
   record.lines.push(normalizeSchemeCollectionLine({ headId: member.memberId, book: member.book, accountHead: member.member, schemeId: (state.schemeMasters || []).find((item) => item.schemeName.toLowerCase() === String(member.scheme).toLowerCase())?.schemeId || (String(member.scheme).toUpperCase().includes("DIAMOND") ? "DMT" : "MT"), amount, goldRate: rate, weight, remark: form.elements.remark.value, voucherNo: record.voucherNo, opAmount: member.investedAmount ?? member.opAmount, opWeight: member.accumulatedWeight ?? member.opWeight, closingBalance: Number(member.investedAmount ?? member.balance ?? 0) + amount }));
   schemeCollectionDraft = record; render(); toast("Collection line added.");
 }
 
 function saveSchemeCollection(separateVoucher = false) {
+  if (sharedWorkspace && schemeCollectionDraft?.postedAt) return toast("Choose Refresh to start a new collection.");
   const form = document.querySelector("[data-scheme-collection-form]"); if (!form || !form.reportValidity()) return;
   const record = captureSchemeCollectionHeader(); if (!record.lines.length) return toast("Add at least one scheme collection line.");
   record.separateVoucher = separateVoucher;
+  if (sharedWorkspace) return writeSharedScheme({ id: record.id, kind: "collection", record });
   state.schemeCollections ||= []; const index = state.schemeCollections.findIndex((item) => item.id === record.id);
   const previous = index >= 0 ? state.schemeCollections[index] : null;
   const affectedMembers = new Set([...(previous?.lines || []), ...record.lines].map((line) => line.headId));
@@ -134,6 +159,8 @@ function saveSchemeCollection(separateVoucher = false) {
 }
 
 function deleteSchemeCollection() {
+  if (sharedWorkspace) return schemeCollectionDraft?.postedAt && !schemeCollectionDraft.reversal &&
+    promptSharedSchemeReversal("collection", schemeCollectionDraft.id);
   const record = activeSchemeCollection(), index = (state.schemeCollections || []).findIndex((item) => item.id === record.id); if (index < 0) return toast("This voucher has not been saved.");
   if (!window.confirm(`Delete scheme collection voucher ${record.voucherNo}?`)) return;
   const affectedMembers = new Set(record.lines.map((line) => line.headId));
@@ -141,6 +168,7 @@ function deleteSchemeCollection() {
 }
 
 function openSchemeCollectionPicker() {
+  if (sharedWorkspace) return openSharedSchemeVoucher("collection");
   const latestByMember = new Map(); for (const voucher of state.schemeCollections || []) for (const line of voucher.lines || []) if (!latestByMember.has(line.headId)) latestByMember.set(line.headId, { voucher, line });
   document.body.insertAdjacentHTML("beforeend", `<div class="modal-backdrop scheme-picker-backdrop"><section class="scheme-collection-picker"><header><h2>Scheme Collection</h2><button data-action="close-modal">×</button></header><label>Entry No/Account Head <input data-scheme-picker-search autofocus /></label><div class="scheme-picker-table"><div class="scheme-picker-head"><span>Sl</span><span>Voucher No</span><span>Voucher Date</span><span>Account Head</span><span>SchemeID</span><span>BookNo</span><span>Amount</span></div>${(state.schemes || []).map((member, index) => { const found = latestByMember.get(member.memberId), master = (state.schemeMasters || []).find((item) => item.schemeName.toLowerCase() === String(member.scheme).toLowerCase()); return `<button data-scheme-picker-member="${escapeHtml(member.memberId)}" data-voucher-id="${escapeHtml(found?.voucher.id || "")}"><span>${index + 1}</span><span>${escapeHtml(found?.voucher.voucherNo || "")}</span><span>${escapeHtml(found?.voucher.voucherDate || "")}</span><span>${escapeHtml(member.member)} [${escapeHtml(member.book)}]</span><span>${escapeHtml(master?.schemeId || "MT")}</span><span>${escapeHtml(member.book)}</span><span>${numericValue(found?.line.amount || 0)}</span></button>`; }).join("")}</div></section></div>`);
   document.querySelector(".scheme-picker-backdrop [data-action='close-modal']")?.addEventListener("click", closeModal);
@@ -152,13 +180,15 @@ function openSchemeCollectionPicker() {
 function schemeMemberReportRows() {
   return (state.schemes || []).flatMap((member) => (member.schemeLines?.length ? member.schemeLines : [member]).map((line) => {
     const master = (state.schemeMasters || []).find((item) => item.schemeName.toLowerCase() === String(line.scheme || member.scheme).toLowerCase());
+    const balance = sharedWorkspace ? (member.books?.find((book) => book.book === line.book) || member) : member;
     return {
       bookNumber: line.book || member.book || "", schemeId: master?.schemeId || (String(line.scheme || member.scheme).toUpperCase().includes("DIAMOND") ? "DMT" : "MT"), schemeName: master?.schemeName || line.scheme || member.scheme || "", memberId: member.memberId,
       memberName: member.member, address: member.address, mobile: member.mobile, place: member.place, city: member.city, area: member.area,
       openingAmount: Number(line.opAmount ?? member.opAmount ?? 0), openingWeight: Number(line.opWeight ?? member.opWeight ?? 0), joinDate: line.joinDate || member.joinDate || "", endDate: line.endDate || member.endDate || "",
       agentName: line.agent || member.collectionAgent || "", nomineeName: member.nomineeName || "", relationMobile: member.relationMobile || "", relation: member.relation || "", idProof: member.idProof || "",
-      qty: Number(line.qty ?? member.qty ?? 0), active: member.active !== false ? "Active" : "Inactive", schemeStatus: member.schemeStatus || (member.active !== false ? "Active" : "Closed"),
-      collection: Number(member.collection || 0), investedAmount: Number(member.investedAmount ?? member.balance ?? 0), accumulatedWeight: Number(member.accumulatedWeight ?? member.opWeight ?? 0), averageRate: Number(member.averageRate || 0), balance: Number(member.balance || 0), closeDate: member.closeDate || "", closeVoucherNo: member.closeVoucherNo || "", refundAmount: Number(member.refundAmount || 0), closeWeight: Number(member.closeWeight || 0)
+      qty: Number(line.qty ?? member.qty ?? 0), active: member.active !== false && balance.active !== false ? "Active" : "Inactive",
+      schemeStatus: balance.schemeStatus || (member.active !== false && balance.active !== false ? "Active" : "Closed"),
+      collection: Number(balance.collection || 0), investedAmount: Number(balance.investedAmount ?? balance.balance ?? 0), accumulatedWeight: Number(balance.accumulatedWeight ?? balance.opWeight ?? 0), averageRate: Number(balance.averageRate || 0), balance: Number(balance.balance || 0), closeDate: balance.closeDate || "", closeVoucherNo: balance.closeVoucherNo || "", refundAmount: Number(balance.refundAmount || 0), closeWeight: Number(balance.closeWeight || 0)
     };
   }));
 }
@@ -284,7 +314,11 @@ function activeSchemeReportRowCount() { if (schemeCollectionReportView === "Sche
 function schemeMemberLedgerEntries(member) {
   const entries = [];
   const openingAmount = Number(member.ledgerOpeningAmount ?? member.opAmount ?? 0), openingWeight = Number(member.ledgerOpeningWeight ?? member.opWeight ?? 0);
-  if (openingAmount || openingWeight) entries.push({ id: `opening-${member.memberId}`, date: schemeDateInput(member.opDate || member.joinDate), entryNo: "OPENING", installment: 0, particular: "Opening scheme balance", debit: 0, credit: openingAmount, drWeight: 0, crWeight: openingWeight, goldRate: openingWeight > 0 ? openingAmount / openingWeight : 0, remarks: "Opening balance", mode: "Opening" });
+  const openings = sharedWorkspace ? member.schemeLines : [{ ...member, opAmount: openingAmount, opWeight: openingWeight }];
+  for (const record of openings) {
+    const { opAmount, opWeight } = record;
+    if (opAmount || opWeight) entries.push({ id: `opening-${member.memberId}-${record.book}`, date: schemeDateInput(record.opDate || record.joinDate), entryNo: "OPENING", installment: 0, particular: "Opening scheme balance", debit: 0, credit: opAmount, drWeight: 0, crWeight: opWeight, goldRate: opWeight > 0 ? opAmount / opWeight : 0, remarks: "Opening balance", mode: "Opening" });
+  }
   for (const voucher of state.schemeCollections || []) for (const line of voucher.lines || []) if (line.headId === member.memberId) {
     const amount = Number(line.amount || 0), rate = Number(line.goldRate || voucher.goldRate || 0), weight = Number(line.weight || (rate > 0 ? amount / rate : 0));
     entries.push({ id: line.id, date: schemeDateInput(voucher.date), entryNo: voucher.voucherNo, installment: 0, particular: `Scheme installment – ${voucher.cashBank || "Cash"}`, debit: 0, credit: amount, drWeight: 0, crWeight: weight, goldRate: rate, remarks: line.remark || voucher.narration || "", mode: "Collection", preparedBy: voucher.preparedBy || "", collectedBy: voucher.collectedBy || "", bankType: voucher.bankCardType || "", costCenter: voucher.costCenter || "" });
@@ -314,7 +348,8 @@ function schemeMemberLedgerScreen() {
 }
 
 function nextSchemeClosureVoucherNo() {
-  const max = Math.max(0, ...(state.schemeClosures || []).map((item) => Number(String(item.voucherNo || "").replace(/\D/g, "")) || 0));
+  const vouchers = sharedWorkspace ? sharedSchemeVoucherHistory.closure : state.schemeClosures || [];
+  const max = Math.max(0, ...vouchers.map((item) => Number(String(item.voucherNo || "").replace(/\D/g, "")) || 0));
   return String(max + 1).padStart(5, "0");
 }
 
@@ -356,17 +391,19 @@ function captureSchemeClosureHeader() {
 }
 
 function addSchemeClosureLine() {
-  const form = document.querySelector("[data-scheme-close-form]"); if (!form) return; const id = form.elements.headId.value.trim().toUpperCase(); const member = (state.schemes || []).find((item) => item.memberId.toUpperCase() === id || item.book.toUpperCase() === id); if (!member) return toast("Select a valid scheme member.");
+  const form = document.querySelector("[data-scheme-close-form]"); if (!form) return; const id = form.elements.headId.value.trim().toUpperCase(); const member = sharedWorkspace ? sharedSchemeBook(id, form.elements.book.value) : (state.schemes || []).find((item) => item.memberId.toUpperCase() === id || item.book.toUpperCase() === id); if (!member || (sharedWorkspace && !member.active)) return toast("Select a valid scheme member.");
   const record = captureSchemeClosureHeader(), master = (state.schemeMasters || []).find((item) => item.schemeName.toLowerCase() === String(member.scheme).toLowerCase());
   const amount = Number(form.elements.amount.value || 0), averageRate = Number(member.averageRate || record.averageGoldRate || 0);
-  const weight = Number(form.elements.weight.value || 0) || (averageRate > 0 ? amount / averageRate : 0);
+  const weight = Number(form.elements.weight.value || 0) || schemeWeight(amount, averageRate);
   if (amount <= 0) return toast("Enter a refund or close amount greater than zero.");
   record.averageGoldRate = averageRate;
   record.lines.push(normalizeSchemeClosureLine({ headId: member.memberId, book: member.book, accountHead: member.member, schemeId: master?.schemeId || (String(member.scheme).toUpperCase().includes("DIAMOND") ? "DMT" : "MT"), amount, mode: form.elements.mode.value, weight, averageRate, remark: form.elements.remark.value, voucherNo: record.voucherNo, voucherDate: form.elements.voucherDate.value })); schemeClosureDraft = record; render(); toast("Scheme close line added.");
 }
 
 function saveSchemeClosure() {
+  if (sharedWorkspace && schemeClosureDraft?.postedAt) return toast("Choose Refresh to start a new settlement.");
   const form = document.querySelector("[data-scheme-close-form]"); if (!form || !form.reportValidity()) return; const record = captureSchemeClosureHeader(); if (!record.lines.length) return toast("Add at least one member to close.");
+  if (sharedWorkspace) return writeSharedScheme({ id: record.id, kind: "closure", record });
   state.schemeClosures ||= []; const index = state.schemeClosures.findIndex((item) => item.id === record.id), previous = index >= 0 ? state.schemeClosures[index] : null;
   const affectedMembers = new Set([...(previous?.lines || []), ...record.lines].map((line) => line.headId));
   if (index >= 0) state.schemeClosures[index] = record; else state.schemeClosures.unshift(record);
@@ -375,12 +412,15 @@ function saveSchemeClosure() {
 }
 
 function deleteSchemeClosure() {
+  if (sharedWorkspace) return schemeClosureDraft?.postedAt && !schemeClosureDraft.reversal &&
+    promptSharedSchemeReversal("closure", schemeClosureDraft.id);
   const record = activeSchemeClosure(), index = (state.schemeClosures || []).findIndex((item) => item.id === record.id); if (index < 0) return toast("This close voucher has not been saved."); if (!window.confirm(`Delete scheme close voucher ${record.voucherNo}?`)) return;
   const affectedMembers = new Set(record.lines.map((line) => line.headId));
   state.schemeClosures.splice(index, 1); affectedMembers.forEach(recalculateSchemeMemberInvestment); schemeClosureDraft = defaultSchemeClosure(); saveState(); render(); toast("Scheme refund/close voucher deleted.");
 }
 
 function openSchemeClosurePicker() {
+  if (sharedWorkspace) return openSharedSchemeVoucher("closure");
   document.body.insertAdjacentHTML("beforeend", `<div class="modal-backdrop scheme-picker-backdrop"><section class="scheme-collection-picker"><header><h2>Scheme Close Entry</h2><button data-action="close-modal">×</button></header><label>Entry No/Account Head <input data-scheme-close-picker-search autofocus /></label><div class="scheme-picker-table"><div class="scheme-picker-head"><span>Sl</span><span>Voucher No</span><span>Voucher Date</span><span>Account Head</span><span>SchemeID</span><span>BookNo</span><span>Amount</span></div>${(state.schemeClosures || []).flatMap((voucher) => voucher.lines.map((line, index) => `<button data-scheme-close-voucher="${escapeHtml(voucher.id)}"><span>${index + 1}</span><span>${escapeHtml(voucher.voucherNo)}</span><span>${escapeHtml(voucher.date)}</span><span>${escapeHtml(line.accountHead)}</span><span>${escapeHtml(line.schemeId)}</span><span>${escapeHtml(line.book)}</span><span>${numericValue(line.amount)}</span></button>`)).join("") || `<p class="soft-note">No saved close vouchers.</p>`}</div></section></div>`);
   document.querySelector(".scheme-picker-backdrop [data-action='close-modal']")?.addEventListener("click", closeModal); document.querySelector("[data-scheme-close-picker-search]")?.addEventListener("input", (event) => { const q = event.currentTarget.value.toLowerCase(); document.querySelectorAll("[data-scheme-close-voucher]").forEach((row) => row.hidden = !row.textContent.toLowerCase().includes(q)); }); document.querySelectorAll("[data-scheme-close-voucher]").forEach((row) => row.addEventListener("click", () => { schemeClosureDraft = normalizeSchemeClosure(state.schemeClosures.find((item) => item.id === row.dataset.schemeCloseVoucher)); closeModal(); render(); toast("Scheme close voucher loaded."); }));
 }
@@ -450,7 +490,7 @@ function schemeMembersScreen() {
               <label><span>Collection Agent</span><select name="collectionAgent" required>${agents.map((value) => `<option ${value === record.collectionAgent ? "selected" : ""}>${escapeHtml(value)}</option>`).join("")}</select></label>
             </div>
             <div class="scheme-member-photo"><div class="member-photo-box">${record.photo ? `<img src="${escapeHtml(record.photo)}" alt="Member photo" />` : "<span>Member Photo</span>"}</div><label class="member-photo-upload">Choose Photo<input name="photo" type="file" accept="image/*" /></label></div>
-            <div class="scheme-member-proof"><label><span>ID Proof</span><input name="idProof" value="${escapeHtml(record.idProof)}" required /></label><label class="member-active"><input name="active" type="checkbox" ${record.active ? "checked" : ""} /><strong>Active</strong></label></div>
+            <div class="scheme-member-proof"><label><span>ID Proof</span><input name="idProof" value="${escapeHtml(record.idProof)}" required /></label><label class="member-active"><input name="active" type="checkbox" ${(sharedWorkspace ? record.enrollmentActive ?? record.active : record.active) ? "checked" : ""} /><strong>Active</strong></label></div>
           </div>
           <div class="scheme-enrollment-editor">
             <label><span>Scheme</span><select name="scheme" data-member-scheme required>${schemeOptions.map((value) => `<option ${value === line.scheme ? "selected" : ""}>${escapeHtml(value)}</option>`).join("")}</select></label>
@@ -489,6 +529,7 @@ function saveSchemeMember(addLine = false) {
     if (!duplicate) record.schemeLines.push(line);
   } else if (record.schemeLines.length) record.schemeLines[0] = line;
   else record.schemeLines = [line];
+  if (sharedWorkspace) return saveSharedSchemeDirectory("member", record, selectedSchemeMemberId);
   const index = (state.schemes || []).findIndex((item) => item.memberId === record.memberId);
   if (index >= 0) state.schemes[index] = record; else state.schemes.push(record);
   selectedSchemeMemberId = record.memberId;
@@ -497,6 +538,7 @@ function saveSchemeMember(addLine = false) {
 
 function deleteSchemeMember() {
   const record = (state.schemes || []).find((item) => item.memberId === selectedSchemeMemberId);
+  if (sharedWorkspace) return record && promptSharedSchemeReversal("member", record.memberId, record.version);
   if (!record || !window.confirm(`Delete member ${record.memberId} - ${record.member}?`)) return;
   state.schemes = state.schemes.filter((item) => item.memberId !== record.memberId); selectedSchemeMemberId = state.schemes[0]?.memberId || "";
   state.audit.unshift(audit(`Deleted scheme member ${record.memberId}`)); saveState(); render(); toast("Scheme member deleted.");
@@ -577,6 +619,7 @@ function saveSchemeMaster() {
   if (!record) return;
   if (!record.schemeId || !record.schemeName) return toast("Scheme ID and Scheme Name are required.");
   if (record.periodTo < record.periodFrom) return toast("Scheme end date cannot be before the start date.");
+  if (sharedWorkspace) return saveSharedSchemeDirectory("master", record, selectedSchemeMasterId);
   state.schemeMasters ||= [];
   const index = state.schemeMasters.findIndex((item) => item.schemeId === selectedSchemeMasterId || item.schemeId === record.schemeId);
   if (index < 0 && state.schemeMasters.some((item) => item.schemeId === record.schemeId)) return toast("Scheme ID already exists.");
@@ -589,6 +632,7 @@ function saveSchemeMaster() {
 function deleteSchemeMaster() {
   if (!selectedSchemeMasterId) return toast("Select a scheme to delete.");
   const record = (state.schemeMasters || []).find((item) => item.schemeId === selectedSchemeMasterId);
+  if (sharedWorkspace) return record && promptSharedSchemeReversal("master", record.schemeId, record.version);
   if (!record || !window.confirm(`Delete scheme ${record.schemeId} - ${record.schemeName}?`)) return;
   state.schemeMasters = state.schemeMasters.filter((item) => item.schemeId !== record.schemeId);
   selectedSchemeMasterId = state.schemeMasters[0]?.schemeId || "";

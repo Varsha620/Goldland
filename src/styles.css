@@ -8586,11 +8586,14 @@ tbody tr:hover td {
     visibility: hidden;
   }
 
-  .print-modal-backdrop,
-  .print-modal-backdrop *,
+  body:has(.print-modal #printableInvoice) > #app,
+  .print-modal > .panel-head {
+    display: none !important;
+  }
+
   #printableInvoice,
   #printableInvoice * {
-    visibility: visible;
+    visibility: visible !important;
   }
 
   .print-modal-backdrop {

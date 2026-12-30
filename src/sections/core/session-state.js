@@ -1,7 +1,13 @@
 
 let state = null;
+let sharedStaff = null;
 const sharedWorkspace = Boolean(document.getElementById("shared-workspace"));
-state = sharedWorkspace ? structuredClone(seed) : loadState();
+function emptySharedState(shape) {
+  return Object.fromEntries(Object.entries(shape).map(([key, value]) => [
+    key, Array.isArray(value) ? [] : value && typeof value === "object" ? emptySharedState(value) : ""
+  ]));
+}
+state = sharedWorkspace ? emptySharedState(seed) : loadState();
 if (!sharedWorkspace) state = ensureDemoData(state);
 let active = "Dashboard";
 let expandedNavGroups = new Set();

@@ -28,7 +28,7 @@ function normalizeItemCategories(categories = {}) {
 }
 
 function normalizeMiscellaneous(misc = {}) {
-  const source = { ...seed.miscellaneous, ...misc };
+  const source = sharedWorkspace ? misc : { ...seed.miscellaneous, ...misc };
   return {
     agents: (source.agents || []).map((item) => normalizeMiscParty(item, "A")),
     areas: (source.areas || []).map((item, index) => normalizeSimpleMisc(item, String(index + 1))),

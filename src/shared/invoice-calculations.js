@@ -454,3 +454,362 @@ export function normalizePolishingStoneLineValues(line = {}) {
     active: line.active !== false
   };
 }
+
+export function normalizeSmithWorkLineValues(item = {}) {
+  const gross = Number(item.gross || 0);
+  const stone = Number(item.stone || 0);
+  const mudLess = Number(item.mudLess || 0);
+  const smWeight = Number(item.smWeight ?? Math.max(0, gross - stone - mudLess));
+  const mcGram = Number(item.mcGram || 0);
+  const mc = dmdMoneyTerms([[smWeight,mcGram]]);
+  const hmc = Number(item.hmc || 0);
+  const stoneCharge = Number(item.stoneCharge || item.stnCharge || 0);
+  const rate = Number(item.rate ?? 0);
+  const total = dmdMoneyTerms([[smWeight,rate],[stoneCharge],[mc],[hmc]]);
+  return {
+    id: item.id,
+    barcode: item.barcode || "",
+    itemName: item.itemName || item.item || "",
+    mode: item.mode || "IN",
+    qty: Number(item.qty || item.nos || 0),
+    gross,
+    stone,
+    touch: Number(item.touch || 0),
+    wastage: Number(item.wastage || 0),
+    smWeight,
+    stoneCharge,
+    mcGram,
+    mc,
+    hmc,
+    rate,
+    mudLess,
+    total
+  };
+}
+
+export function calculateSmithWorkFinancials(bill, opening) {
+  const lines = (bill.lines || []).map(normalizeSmithWorkLineValues);
+  const sum = (rows, key) => rows.reduce((total, row) => total + Number(row[key] || 0), 0);
+  const totalIn = lines.filter((line) => line.mode === "IN");
+  const totalOut = lines.filter((line) => line.mode === "OUT");
+  const totalInQty = sum(totalIn, "qty");
+  const totalOutQty = sum(totalOut, "qty");
+  const totalInWeight = sum(totalIn, "smWeight");
+  const totalOutWeight = sum(totalOut, "smWeight");
+  const smWeight = totalInWeight - totalOutWeight;
+  const closing = workflowRound(opening - smWeight);
+  const stoneAmt = dmdMoneySum(lines.map(line=>line.stoneCharge||0));
+  const smithMc = dmdMoneySum(lines.map(line=>line.mc||0));
+  const lineTotal = dmdMoneySum(lines.map(line=>line.total||0));
+  const totalAmt = bill.postOnlyMc ? dmdMoneySum([stoneAmt,smithMc,...lines.map(line=>line.hmc||0)]) : lineTotal;
+  const taxableBase = dmdMoneySum([totalAmt,bill.addition||0,-Number(bill.discount||0)]);
+  const gst = bill.taxable ? dmdMoneyTerms([[taxableBase,bill.gstPct||0,.01]]) : 0;
+  const netTotal = dmdMoneySum([taxableBase,gst]);
+  const balance = dmdMoneySum([netTotal,-Number(bill.cashPayment||0)]);
+  return { totalInQty, totalOutQty, totalInWeight, totalOutWeight, smWeight, opening, closing, stoneAmt, totalAmt, smithMc, gst, netTotal, balance };
+}
+
+export function normalizeCashWeightSmithLineValues(item = {}) {
+  const amount = Number(item.amount || 0);
+  const rate = Number(item.rate ?? 0);
+  const weight = Number(item.weight ?? (rate ? amount / rate : 0));
+  const touch = Number(item.touch ?? 99.5);
+  const convert = Number(item.convert ?? 100);
+  const netWeight = workflowRound(convert ? weight * touch / convert : 0);
+  return {
+    id: item.id,
+    amount,
+    rate,
+    weight,
+    touch,
+    convert,
+    netWeight
+  };
+}
+
+export function calculateCashWeightSmithFinancials(record, opening) {
+  const lines = (record.lines || []).map(normalizeCashWeightSmithLineValues);
+  const amount = dmdMoneySum(lines.map(line=>line.amount||0));
+  const weight = lines.reduce((sum, line) => sum + line.weight, 0);
+  const netWeight = lines.reduce((sum, line) => sum + line.netWeight, 0);
+  const closing = workflowRound(opening + (record.mode === "Receipt" ? netWeight : -netWeight));
+  return { amount, weight, netWeight, opening, closing };
+}
+
+export function normalizeJewellerWorkLineValues(item = {}) {
+  const gross = Number(item.gross || 0);
+  const stone = Number(item.stone || 0);
+  const mudLess = Number(item.mudLess || 0);
+  const jwWeight = Number(item.jwWeight ?? Math.max(0, gross - stone - mudLess));
+  const mcGram = Number(item.mcGram || 0);
+  const vaPercent = Number(item.vaPercent || item.va || 0);
+  const rate = Number(item.rate ?? 0);
+  const stoneCharge = Number(item.stoneCharge || item.stnCharge || 0);
+  const mc = dmdMoneyTerms([[jwWeight,mcGram],[jwWeight,vaPercent,.01,rate]]);
+  const hmc = Number(item.hmc || 0);
+  const pureWeight = Number(item.pureWeight ?? (jwWeight * Number(item.touch || 0) / 100));
+  const total = dmdMoneyTerms([[jwWeight,rate],[stoneCharge],[mc],[hmc]]);
+  return {
+    id: item.id,
+    barcode: item.barcode || "",
+    itemName: item.itemName || item.item || "",
+    mode: item.mode || "OUT",
+    qty: Number(item.qty || item.nos || 0),
+    gross,
+    stone,
+    touch: Number(item.touch || 0),
+    wastage: Number(item.wastage || 0),
+    jwWeight,
+    stoneCharge,
+    mcGram,
+    vaPercent,
+    mc,
+    hmc,
+    rate,
+    mudLess,
+    pureWeight,
+    total,
+    net: Number(item.net ?? jwWeight),
+    iCode: item.iCode || "",
+    itemId: item.itemId || "",
+    barSlno: item.barSlno || "",
+    gType: item.gType || "",
+    iType: item.iType || "",
+    description: item.description || item.descri || ""
+  };
+}
+
+export function calculateJewellerWorkFinancials(bill, opening) {
+  const lines = (bill.lines || []).map(normalizeJewellerWorkLineValues);
+  const sum = (rows, key) => rows.reduce((total, row) => total + Number(row[key] || 0), 0);
+  const totalIn = lines.filter((line) => line.mode === "IN");
+  const totalOut = lines.filter((line) => line.mode === "OUT");
+  const totalInQty = sum(totalIn, "qty");
+  const totalOutQty = sum(totalOut, "qty");
+  const totalInWeight = sum(totalIn, "jwWeight");
+  const totalOutWeight = sum(totalOut, "jwWeight");
+  const jwWeight = totalInWeight - totalOutWeight;
+  const closing = workflowRound(opening - jwWeight);
+  const jewellerMc = dmdMoneySum(lines.map(line=>line.mc||0));
+  const totalAmount = dmdMoneySum(lines.map(line=>line.total||0));
+  const taxableBase = dmdMoneySum([totalAmount,bill.addition||0,-Number(bill.discount||0)]);
+  const gst = dmdMoneyTerms([[taxableBase,bill.gstPct||0,.01]]);
+  const netTotal = dmdMoneySum([taxableBase,gst]);
+  const balance = dmdMoneySum([netTotal,-Number(bill.cashPayment||0)]);
+  return { totalInQty, totalOutQty, totalInWeight, totalOutWeight, jwWeight, opening, closing, totalAmount, jewellerMc, gst, netTotal, balance };
+}
+
+export function normalizeRefineryIssueLineValues(line = {}) {
+  const qty = Number(line.qty || line.nos || 0);
+  const gross = Number(line.gross || 0);
+  const stone = Number(line.stone || 0);
+  const net = Math.max(0, workflowRound(gross - stone));
+  const rate = Number(line.rate ?? 0);
+  const amount = dmdMoneyTerms([[net,rate]]);
+  return {
+    id: line.id,
+    barcode: line.barcode || "",
+    itemId: line.itemId || line.idCode || "",
+    itemName: line.itemName || "",
+    qty,
+    gross,
+    stone,
+    net,
+    rate,
+    amount,
+    active: line.active !== false
+  };
+}
+
+export function normalizeRefineryReturnLineValues(line = {}) {
+  const issuedWeight = Number(line.issuedWeight || 0);
+  const receivedWeight = Number(line.receivedWeight || 0);
+  const bottleStockWeight = Number(line.bottleStockWeight || 0);
+  const testWeight = Number(line.testWeight || 0);
+  const reissueWeight = Number(line.reissueWeight || 0);
+  const meltingLoss = Math.max(0, Number(line.meltingLoss ?? issuedWeight - receivedWeight - bottleStockWeight - reissueWeight));
+  return {
+    id: line.id,
+    itemName: line.itemName || "",
+    issuedWeight,
+    meltingLoss,
+    receivedWeight,
+    bottleStockWeight,
+    testWeight,
+    reissueWeight,
+    active: line.active !== false
+  };
+}
+
+export function normalizeRefineryFinalLineValues(line = {}) {
+  const receivedWeight = Number(line.receivedWeight || 0);
+  const acidingLoss = Number(line.acidingLoss || 0);
+  const testWeight = Math.max(0, Number(line.testWeight ?? receivedWeight - acidingLoss));
+  const touch = Number(line.touch || 0);
+  const bottleStockWeight = Number(line.bottleStockWeight || 0);
+  const rate = Number(line.rate ?? 0);
+  const amount = dmdMoneyTerms([[testWeight,rate]]);
+  return {
+    id: line.id,
+    itemName: line.itemName || "",
+    receivedWeight,
+    acidingLoss,
+    testWeight,
+    touch,
+    bottleStockWeight,
+    rate,
+    amount,
+    active: line.active !== false
+  };
+}
+
+export function refineryIssueFinancialsValues(record = {}) {
+  const lines = (record.lines || []).map(normalizeRefineryIssueLineValues);
+  const sumField = (rows, key) => rows.reduce((sum, row) => row.inactive ? sum : sum + Number(row[key] || 0), 0);
+  return {
+    qty: sumField(lines, "qty"),
+    gross: sumField(lines, "gross"),
+    stone: sumField(lines, "stone"),
+    issueWeight: sumField(lines, "net"),
+    issueAmount: dmdMoneySum(lines.map(line=>line.amount||0))
+  };
+}
+
+export function refineryReturnFinancialsValues(record = {}) {
+  const lines = (record.lines || []).map(normalizeRefineryReturnLineValues);
+  const sumField = (rows, key) => rows.reduce((sum, row) => row.inactive ? sum : sum + Number(row[key] || 0), 0);
+  return {
+    issuedWeight: sumField(lines, "issuedWeight"),
+    meltingLoss: sumField(lines, "meltingLoss"),
+    receivedWeight: sumField(lines, "receivedWeight"),
+    bottleStockWeight: sumField(lines, "bottleStockWeight"),
+    testWeight: sumField(lines, "testWeight"),
+    reissueWeight: sumField(lines, "reissueWeight")
+  };
+}
+
+export function refineryFinalFinancialsValues(record = {}) {
+  const lines = (record.lines || []).map(normalizeRefineryFinalLineValues);
+  const refinedAmount = dmdMoneySum(lines.map(line=>line.amount||0));
+  const total = dmdMoneySum([refinedAmount,record.refinerCharge||0,record.addition||0,-Number(record.discount||0)]);
+  const cashPaid = Number(record.cashPaid || 0);
+  const sumField = (rows, key) => rows.reduce((sum, row) => row.inactive ? sum : sum + Number(row[key] || 0), 0);
+  return {
+    receivedWeight: sumField(lines, "receivedWeight"),
+    acidingLoss: sumField(lines, "acidingLoss"),
+    testWeight: sumField(lines, "testWeight"),
+    bottleStockWeight: sumField(lines, "bottleStockWeight"),
+    refinedAmount,
+    total,
+    cashPaid,
+    balance: dmdMoneySum([total,-cashPaid])
+  };
+}
+
+export function normalizeMeltingIssueLineValues(line = {}) {
+  const qty = Number(line.qty || line.nos || 0);
+  const gross = Number(line.gross || 0);
+  const stone = Number(line.stone || line.stoneWeight || 0);
+  const net = Math.max(0, workflowRound(gross - stone));
+  const rate = Number(line.rate ?? 0);
+  const amount = dmdMoneyTerms([[net,rate]]);
+  return {
+    id: line.id,
+    barcode: line.barcode || "",
+    itemId: line.itemId || "",
+    itemName: line.itemName || "",
+    qty,
+    gross,
+    stone,
+    net,
+    rate,
+    amount,
+    active: line.active !== false
+  };
+}
+
+export function normalizeMeltingReturnLineValues(line = {}) {
+  const issuedWeight = Number(line.issuedWeight || 0);
+  const meltingLoss = Number(line.meltingLoss || 0);
+  const testWeight = Number(line.testWeight || 0);
+  const receivedWeight = Math.max(0, Number(line.receivedWeight ?? issuedWeight - meltingLoss));
+  const touch = Number(line.touch || 0);
+  const rate = Number(line.rate ?? 0);
+  const bottleStockWeight = Number(line.bottleStockWeight || 0);
+  const amount = dmdMoneyTerms([[receivedWeight,rate]]);
+  return {
+    id: line.id,
+    itemName: line.itemName || "",
+    issuedWeight,
+    meltingLoss,
+    testWeight,
+    receivedWeight,
+    touch,
+    rate,
+    bottleStockWeight,
+    amount,
+    active: line.active !== false
+  };
+}
+
+export function meltingReturnFinancialsValues(record = {}) {
+  const lines = (record.lines || []).map(normalizeMeltingReturnLineValues);
+  const amount = dmdMoneySum(lines.map(line=>line.amount||0));
+  const total = dmdMoneySum([amount,record.refinerCharge||0,record.addition||0,-Number(record.discount||0)]);
+  const cashPaid = Number(record.cashPaid || 0);
+  const sumField = (rows, key) => rows.reduce((sum, row) => row.inactive ? sum : sum + Number(row[key] || 0), 0);
+  return {
+    issuedWeight: sumField(lines, "issuedWeight"),
+    meltingLoss: sumField(lines, "meltingLoss"),
+    testWeight: sumField(lines, "testWeight"),
+    receivedWeight: sumField(lines, "receivedWeight"),
+    bottleStockWeight: sumField(lines, "bottleStockWeight"),
+    amount,
+    total,
+    cashPaid,
+    balance: dmdMoneySum([total,-cashPaid])
+  };
+}
+
+export function normalizeServiceLineValues(line = {}) {
+  const nos = Number(line.nos ?? line.qty ?? 0);
+  const gross = Number(line.gross ?? line.grossWeight ?? 0);
+  const stone = Number(line.stone ?? line.stoneWeight ?? 0);
+  const net = Math.max(0, workflowRound(gross - stone));
+  return {
+    id: line.id,
+    itemName: line.itemName || "",
+    description: line.description || "",
+    nos,
+    gross,
+    stone,
+    net,
+    complaint: line.complaint || "",
+    active: line.active !== false
+  };
+}
+
+export function serviceFinancialsValues(record = {}) {
+  const lines = (record.lines || []).map(normalizeServiceLineValues).filter((line) => line.active !== false);
+  const approxAmount = Number(record.approxAmount || 0);
+  const advance = Number(record.advance || 0),cashPayment=Number(record.cashPayment||0);
+  const sumField = (rows, key) => rows.reduce((sum, row) => row.inactive ? sum : sum + Number(row[key] || 0), 0);
+  return {
+    nos: sumField(lines, "nos"),
+    gross: sumField(lines, "gross"),
+    stone: sumField(lines, "stone"),
+    net: sumField(lines, "net"),
+    approxAmount,
+    advance,
+    cashPayment,
+    balance: dmdMoneySum([approxAmount,-advance,-cashPayment])
+  };
+}
+export function complimentaryPurchaseLineTotal(quantity, foc, price) {
+  return dmdMoneyTerms([[Math.max(quantity - foc, 0), price]]);
+}
+
+export function complimentaryPurchaseTotals({ lines, addition = 0, discount = 0 }) {
+  const billAmount = dmdMoneySum(lines.map((line) => line.total || 0));
+  return { billAmount, addition, discount, invoiceTotal: dmdMoneySum([billAmount, addition, -discount]) };
+}

@@ -14,6 +14,17 @@ function masterSaveIndex(records, recordId, identity, getIdentity) {
 }
 
 const formHandlers = {
+  pickSharedOrderAdvance(event) {
+    event.preventDefault();
+    const bill = currentSalesRecord();
+    if (sharedBusy || sharedSalePending || !bill || bill.saved) return;
+    const option = event.currentTarget.elements.orderAdvance.selectedOptions[0];
+    bill.sharedOrderAdvance = option.value ? { id: option.value, amountPaise: Number(option.dataset.amount), customerId: bill.customerId } : undefined;
+    bill.adjustments.salesOrder = (bill.sharedOrderAdvance?.amountPaise ?? 0) / 100;
+    applyBillFinancials(bill);
+    closeModal();
+    render();
+  },
   openSharedDiamondSale(event) {
     event.preventDefault();
     const id = new FormData(event.currentTarget).get("documentId");
@@ -235,7 +246,14 @@ const formHandlers = {
     if (!kind || !reason) return;
     closeModal();
     const action = { "purchase-return": "void-bill", "stock-adjustment": "delete-stock-adjustment",
-      "item-transfer": "transfer-delete", "gold-deposit": "delete-gold-deposit", "gold-withdrawal": "delete-gold-withdrawal" }[kind];
+      "item-transfer": "transfer-delete", "gold-deposit": "delete-gold-deposit", "gold-withdrawal": "delete-gold-withdrawal",
+      "sample-issue": "delete-sample-issue", "sample-return": "delete-sample-return", "polishing-work": "delete-polishing",
+      "smith-work": "delete-smith-work", "cash-weight-smith": "delete-cash-smith", "jeweller-work": "delete-jeweller-work",
+      "cash-weight-jeweller": "delete-cash-jeweller", "refinery-issue": "delete-refinery-issue",
+      "refinery-return": "delete-refinery-return", "refinery-final": "delete-refinery-final",
+      "melting-issue": "delete-melting-issue", "melting-return": "delete-melting-return",
+      "service-new": "delete-service-new", "service-close": "delete-service-close",
+      "complimentary-purchase": "delete-complimentary-purchase", "complimentary-issue": "delete-complimentary-issue" }[kind];
     return sharedStockDocumentAction(kind, action, reason);
   },
   openSharedPurchaseVariant(event) {
@@ -250,6 +268,13 @@ const formHandlers = {
     if (!reason) return;
     closeModal();
     return sharedPurchaseVariantAction("void-bill", reason);
+  },
+  reverseSharedRegularPurchase(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return reverseSharedRegularPurchase(reason);
   },
   reverseSharedBarcodeReceipt(event) {
     event.preventDefault();
@@ -279,6 +304,72 @@ const formHandlers = {
     const id = new FormData(event.currentTarget).get("id");
     closeModal();
     if (id) return sharedJournalAction("edit-journal-voucher", id);
+  },
+  openSharedVoucher(event) {
+    event.preventDefault();
+    const id = new FormData(event.currentTarget).get("id");
+    closeModal();
+    if (id) return sharedVoucherAction("edit", id);
+  },
+  reverseSharedScheme(event) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const reason = String(data.get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return writeSharedScheme({ id: crypto.randomUUID(), kind: data.get("kind"), target: data.get("target"),
+      version: Number(data.get("version") || 0), reason });
+  },
+  openSharedSchemeVoucher(event) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget), kind = data.get("kind");
+    const record = sharedSchemeVoucherHistory[kind]?.find((item) => item.id === data.get("id"));
+    if (!record) return;
+    if (kind === "collection") schemeCollectionDraft = record;
+    else schemeClosureDraft = record;
+    closeModal();
+    sharedStatus = record.reversal ? "Scheme entry reversed." : "";
+    render();
+  },
+  async openSharedPdc(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const [type, id] = String(form.get("target") || "").split(":");
+    if (!id) return;
+    closeModal();
+    try {
+      const { document: record } = await sharedRequest(`/api/pilot/pdc/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
+      if (form.get("command") === "reverse" && !record.reversal) return promptSharedPdcReverse(type, id);
+      if (form.get("command") === "clear" && type === "submission" && !record.reversal) return promptSharedPdcClearance(record);
+      showSharedPdc(record);
+    } catch (error) {
+      sharedStatus = error.message;
+    }
+    render();
+  },
+  reverseSharedPdc(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const [type, id] = String(form.get("target") || "").split(":");
+    const reason = String(form.get("reason") || "").trim();
+    if (!id || !reason) return;
+    closeModal();
+    return postSharedPdc(type, { reason }, id);
+  },
+  clearSharedPdc(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const chequeId = form.get("chequeId"), submissionId = form.get("submissionId"), date = form.get("date");
+    if (!chequeId || !submissionId || !date) return;
+    closeModal();
+    return postSharedPdc("clearance", { id: crypto.randomUUID(), header: { date }, lines: [{ chequeId, submissionId }] });
+  },
+  sharedVoucherReversal(event) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+    if (!reason) return;
+    closeModal();
+    return sharedVoucherAction("delete", reason);
   },
   sharedJournalReversal(event) {
     event.preventDefault();
@@ -338,9 +429,30 @@ const formHandlers = {
     managementSelection.itemMaster = item.itemId;
     return saveAndClose(existingIndex >= 0 ? "Item master updated." : "Item master saved.");
   },
-  quickCustomer(event) {
+  async quickCustomer(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (sharedWorkspace) {
+      if (sharedBusy) return;
+      sharedBusy = true;
+      try {
+        const fields = ["customerCode", "name", "phone", "address", "place", "city", "state", "panGst"];
+        const { customer } = await sharedRequest("/api/pilot/customers", "POST",
+          Object.fromEntries(fields.map((key) => [key, String(form.get(key) ?? "")])));
+        state.parties = [customer, ...state.parties.filter(({ id }) => id !== customer.id)];
+        if (!currentSalesRecord()?.saved) {
+          applyCustomerToCurrentBill(customer, document.querySelector(".classic-billing-shell, .transaction-entry-header"));
+        }
+        closeModal();
+        render();
+        toast("Customer saved and loaded.");
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        sharedBusy = false;
+      }
+      return;
+    }
     const customer = normalizeParty({
       id: form.get("customerCode") || nextCustomerId(),
       customerCode: form.get("customerCode") || nextCustomerId(),
@@ -644,7 +756,7 @@ function normalizeCategoryForm(key, form) {
 }
 
 function saveAndClose(message) {
-  if (sharedWorkspace && active === "Management") return commitSharedMasters(message);
+  if (sharedWorkspace && (active === "Management" || (active === "Purchase" && purchaseView === "Purchase Invoice"))) return commitSharedMasters(message);
   saveState();
   closeModal();
   render();

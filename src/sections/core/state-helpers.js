@@ -137,7 +137,7 @@ function complimentaryDateValue(date = new Date()) {
 }
 
 function defaultOrderAdvanceDraft(type = "advance") {
-  const order = state?.salesOrders?.[0] || seed.salesOrders?.[0] || {};
+  const order = state?.salesOrders?.[0] || (!sharedWorkspace && seed.salesOrders?.[0]) || {};
   const base = {
     pickOrder: order.entryNo || order.refNo || "",
     goldRateGram: activeGoldRate(),
@@ -146,7 +146,7 @@ function defaultOrderAdvanceDraft(type = "advance") {
     refNo: "",
     date: new Date().toLocaleDateString("en-GB"),
     time: nowTimeWithSeconds(),
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs?.[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs?.[0]?.name) || "",
     paymentMode: "Cash",
     cashBank: "Cash in Hand",
     advanceAmount: 0,

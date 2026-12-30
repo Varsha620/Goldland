@@ -106,6 +106,43 @@ function removeDiscount(button) {
 function handleAction(action, source) {
   if (sharedWorkspace && action === "logout") return lockSharedWorkspace();
   if (sharedWorkspace && !sharedScreenConnected()) return;
+  if (sharedWorkspace && sharedOrderScreen()) {
+    if (sharedOrderPending && sharedOrderPending.action !== action) return toast("Retry the pending order action first.");
+    if (["save-current-bill", "finish-sales-order", "save-order-advance", "save-order-refund", "delete-order-advance", "delete-order-refund"].includes(action)) {
+      return writeSharedOrder(action);
+    }
+    if (action === "refresh") return refreshSharedWorkspace("Sales");
+    if (action === "retrieve-order-advance" || action === "retrieve-order-refund") {
+      return loadSharedOrders().then(() => retrieveOrderAdvance(action.endsWith("refund") ? "refund" : "advance"))
+        .catch((error) => toast(error.message));
+    }
+    if (action === "print-last-bill" && salesView === "Sales Order") return openPrintModal(currentSalesRecord());
+    if (action === "void-bill") return toast("Reverse order advances and refunds from their entry screens.");
+  }
+  if (sharedWorkspace && active === "Schemes" && sharedSchemePending) {
+    if (/^(save|delete|update)-.*scheme|^add-scheme-member-line$/.test(action)) return writeSharedScheme();
+    return;
+  }
+  if (sharedWorkspace && active === "Accounts" && accountView === "PDC Transactions") {
+    if (/^(new|refresh|save|print|delete|search|load)-pdc-(?!line)/.test(action)) {
+      if (!blockedByDayLock(action)) return sharedPdcAction(action, source);
+      return;
+    }
+    if (sharedPdcPending || (pdcDraft(pdcTypeFromView(pdcView)).sharedSaved && /-pdc-line-/.test(action))) return;
+  }
+  if (sharedWorkspace && active === "Accounts" && accountView === "Account Ledger") {
+    if (action === "open-account") {
+      accountView = "Journal Voucher";
+      return refreshSharedWorkspace("Accounts");
+    }
+    if (action === "export-report") {
+      const csvText = (value) => /^[\s]*[=+\-@]|^[\t\r\n]/.test(value) ? "'" + value : value;
+      return downloadCsv("account-ledger.csv", [accountLedgerHeaders, ...sharedAccountRegisterRows().map((row) => [
+        row.date, csvText(row.vouNo), csvText(row.account), csvText(row.particular), row.debit, row.credit, row.balance,
+        row.balance < 0 ? "Cr" : "Dr"
+      ])]);
+    }
+  }
   if (sharedWorkspace && active === "Purchase" && sharedPurchaseVariantView()) {
     const canonical = { "save-dmd-stone-purchase": "save-current-bill", "edit-dmd-stone-purchase": "edit-current-bill",
       "delete-dmd-stone-purchase": "void-bill", "close-purchase": "close-billing" }[action] || action;
@@ -125,6 +162,19 @@ function handleAction(action, source) {
   if (sharedWorkspace && action === "reverse-shared-barcode-edit") {
     return promptSharedBarcodeEditReversal(source?.dataset.editId);
   }
+  const voucher = sharedWorkspace && active === "Accounts" ? sharedVoucherConfig() : null;
+  if (voucher) {
+    if (action === "search-custom-voucher") return sharedVoucherAction("edit");
+    const command = ["new", "refresh", "save", "edit", "delete", "print"].find((verb) => action === `${verb}-${voucher.suffix}`);
+    if (command === "print") return window.print();
+    if (command) {
+      if (!blockedByDayLock(action)) return sharedVoucherAction(command);
+      return;
+    }
+    if ((voucher.draft().sharedSaved || sharedVoucherPending) && action.endsWith(voucher.suffix)) return;
+    if (voucher.suffix === "custom-voucher" && (voucher.draft().sharedSaved || sharedVoucherPending) &&
+        action === "add-custom-voucher-line") return;
+  }
   if (sharedWorkspace && active === "Accounts" && accountView === "Journal Voucher" &&
       ["save-journal-voucher", "refresh-journal-voucher", "edit-journal-voucher", "delete-journal-voucher"].includes(action)) {
     if (!blockedByDayLock(action)) return sharedJournalAction(action);
@@ -135,13 +185,27 @@ function handleAction(action, source) {
   if (sharedWork) {
     if (["save-sample-issue", "save-sample-return", "save-polishing", "refresh-sample-issue", "refresh-sample-return",
       "refresh-polishing", "delete-sample-issue", "delete-sample-return", "delete-polishing", "edit-current-bill",
-      "previous-bill", "next-bill", "print-sample", "print-polishing", "close-work-orders"].includes(action)) {
+      "previous-bill", "next-bill", "print-sample", "print-polishing", "close-work-orders",
+      "save-smith-work", "refresh-smith-work", "delete-smith-work", "print-smith-work",
+      "save-cash-smith", "refresh-cash-smith", "delete-cash-smith", "print-cash-smith",
+      "save-jeweller-work", "refresh-jeweller-work", "delete-jeweller-work", "print-jeweller-work",
+      "save-cash-jeweller", "refresh-cash-jeweller", "delete-cash-jeweller", "print-cash-jeweller",
+      "save-refinery-issue", "save-refinery-return", "save-refinery-final", "refresh-refinery-issue",
+      "refresh-refinery-return", "refresh-refinery-final", "delete-refinery-issue", "delete-refinery-return",
+      "delete-refinery-final", "find-refinery-final", "save-melting-issue", "save-melting-return",
+      "refresh-melting-issue", "refresh-melting-return", "delete-melting-issue", "delete-melting-return", "find-melting-return", "save-service-new", "save-service-close",
+      "refresh-service-new", "refresh-service-close", "delete-service-new", "delete-service-close", "find-service-job", "print-service-job", "save-complimentary-purchase", "save-complimentary-issue",
+      "refresh-complimentary-purchase", "refresh-complimentary-issue", "edit-complimentary-purchase", "edit-complimentary-issue",
+      "delete-complimentary-purchase", "delete-complimentary-issue", "print-complimentary-purchase", "print-complimentary-issue", "close-complimentary"].includes(action)) {
       if (!blockedByDayLock(action)) return sharedStockDocumentAction(stockDocumentKind, action);
       return;
     }
+    if (stockDocumentKind.startsWith("complimentary-") && (sharedWork.get()?.saved || sharedStockDocumentPending) &&
+        action.includes("complimentary-") && action.includes("row")) return;
     if ((sharedWork.get()?.saved || sharedStockDocumentPending) &&
         (action.startsWith("add-sample") || action.startsWith("add-polishing") ||
-          action.startsWith("delete-sample") || action.startsWith("delete-polishing"))) return;
+          action.startsWith("delete-sample") || action.startsWith("delete-polishing") ||
+          ["add-smith-work-line", "delete-smith-work-line", "add-cash-smith-line", "delete-cash-smith-line", "add-jeweller-work-line", "delete-jeweller-work-line", "add-cash-jeweller-line", "delete-cash-jeweller-line", "add-refinery-issue-line", "delete-refinery-issue-line", "add-melting-issue-line", "delete-melting-issue-line", "add-service-line", "delete-service-line"].includes(action))) return;
   }
   if (sharedGoldKind(stockDocumentKind)) {
     if (["save-gold-deposit", "save-gold-withdrawal", "refresh-gold-deposit", "refresh-gold-withdrawal",
@@ -178,7 +242,7 @@ function handleAction(action, source) {
     return refreshSharedWorkspace();
   }
   if (sharedWorkspace && active === "Purchase" &&
-      ["save-current-bill", "new-shared-purchase", "edit-current-bill", "void-bill", "previous-bill",
+      ["save-current-bill", "new-shared-purchase", "edit-current-bill", "void-bill", "void-shared-purchase", "previous-bill",
         "next-bill", "print-last-bill", "refresh", "close-billing", "quick-add-customer"].includes(action)) {
     return sharedPurchaseAction(action);
   }
@@ -188,10 +252,10 @@ function handleAction(action, source) {
     if (!blockedByDayLock(action)) return sharedDiamondSaleAction(action);
     return;
   }
-  if (sharedWorkspace && active === "Sales" &&
+  if (sharedWorkspace && active === "Sales" && !sharedOrderScreen() &&
       ["new-sales-bill", "save-current-bill", "edit-current-bill", "void-bill", "repost-bill", "previous-bill",
         "next-bill", "print-last-bill", "billing-settings", "billing-notes", "refresh", "close-billing",
-        "quick-add-customer", "open-customer", "help", "pick-from-sales"].includes(action)) return sharedSalesAction(action);
+        "quick-add-customer", "open-customer", "help", "pick-from-sales", "set-billing-return"].includes(action)) return sharedSalesAction(action, source);
   if (sharedWorkspace && active === "Sales" && (currentSalesRecord()?.saved || sharedSalePending || sharedDiamondSalePending) &&
       ["add-bill-item", "delete-line", "remove-discount"].includes(action)) return;
   if (sharedWorkspace && active === "Purchase" && (sharedPurchaseDraft?.saved || sharedPurchasePending) && action === "delete-line") return;
@@ -307,13 +371,13 @@ function handleAction(action, source) {
   }
   if (action === "new-scheme-master") { selectedSchemeMasterId = ""; render(); return; }
   if (action === "update-scheme-master") { saveSchemeMaster(); return; }
-  if (action === "refresh-scheme-master") { selectedSchemeMasterId = (state.schemeMasters || [])[0]?.schemeId || ""; schemeMasterSearch = ""; render(); return; }
+  if (action === "refresh-scheme-master") { selectedSchemeMasterId = (state.schemeMasters || [])[0]?.schemeId || ""; schemeMasterSearch = ""; return sharedWorkspace ? renderScreen() : render(); }
   if (action === "delete-scheme-master") { deleteSchemeMaster(); return; }
   if (action === "close-scheme-master") { active = "Dashboard"; expandedNavGroups.delete("Schemes"); renderScreen(); return; }
   if (action === "new-scheme-member") { selectedSchemeMemberId = ""; render(); return; }
   if (action === "save-scheme-member") { saveSchemeMember(); return; }
   if (action === "add-scheme-member-line") { saveSchemeMember(true); return; }
-  if (action === "refresh-scheme-members") { selectedSchemeMemberId = (state.schemes || [])[0]?.memberId || ""; schemeMemberSearch = ""; render(); return; }
+  if (action === "refresh-scheme-members") { selectedSchemeMemberId = (state.schemes || [])[0]?.memberId || ""; schemeMemberSearch = ""; return sharedWorkspace ? renderScreen() : render(); }
   if (action === "delete-scheme-member") { deleteSchemeMember(); return; }
   if (action === "close-scheme-members") { active = "Dashboard"; expandedNavGroups.delete("Schemes"); renderScreen(); return; }
   if (action === "export-scheme-members") { exportSchemeMembers(); return; }
@@ -321,7 +385,7 @@ function handleAction(action, source) {
   if (action === "remove-scheme-collection-line") { const record = captureSchemeCollectionHeader(); record.lines.splice(Number(source.dataset.index), 1); schemeCollectionDraft = record; render(); return; }
   if (action === "save-scheme-collection") { saveSchemeCollection(false); return; }
   if (action === "save-separate-scheme-voucher") { saveSchemeCollection(true); return; }
-  if (action === "refresh-scheme-collection") { schemeCollectionDraft = defaultSchemeCollection(); render(); return; }
+  if (action === "refresh-scheme-collection") { schemeCollectionDraft = sharedWorkspace ? null : defaultSchemeCollection(); return sharedWorkspace ? renderScreen() : render(); }
   if (action === "edit-scheme-collection") { openSchemeCollectionPicker(); return; }
   if (action === "delete-scheme-collection") { deleteSchemeCollection(); return; }
   if (action === "print-scheme-collection") { window.print(); return; }
@@ -331,12 +395,12 @@ function handleAction(action, source) {
   if (action === "add-scheme-close-line") { addSchemeClosureLine(); return; }
   if (action === "remove-scheme-close-line") { const record = captureSchemeClosureHeader(); record.lines.splice(Number(source.dataset.index), 1); schemeClosureDraft = record; render(); return; }
   if (action === "save-scheme-close") { saveSchemeClosure(); return; }
-  if (action === "refresh-scheme-close") { schemeClosureDraft = defaultSchemeClosure(); render(); return; }
+  if (action === "refresh-scheme-close") { schemeClosureDraft = sharedWorkspace ? null : defaultSchemeClosure(); return sharedWorkspace ? renderScreen() : render(); }
   if (action === "edit-scheme-close") { openSchemeClosurePicker(); return; }
   if (action === "delete-scheme-close") { deleteSchemeClosure(); return; }
   if (action === "print-scheme-close") { window.print(); return; }
   if (action === "close-scheme-close") { active = "Dashboard"; expandedNavGroups.delete("Schemes"); renderScreen(); return; }
-  if (action === "show-scheme-report") { schemeReportOptions.page = 0; render(); return; }
+  if (action === "show-scheme-report") { schemeReportOptions.page = 0; return sharedWorkspace ? renderScreen() : render(); }
   if (action === "print-scheme-report") { window.print(); return; }
   if (action === "excel-scheme-report" || action === "save-scheme-report") { if (schemeCollectionReportView === "Scheme Collection Report") exportSchemeTransactionReport(); else if (schemeCollectionReportView === "New Schemes By Agent-By Date") exportNewSchemesByAgentReport(); else if (schemeCollectionReportView === "Collection Paid/Unpaid") exportCollectionPaidUnpaidReport(); else exportSchemeMemberReport(); return; }
   if (action === "date-scheme-report") { schemeReportOptions.dateOpen = !schemeReportOptions.dateOpen; render(); return; }
@@ -1017,13 +1081,20 @@ function handleAction(action, source) {
       saveState();
       return;
     }
+    const config = {
+      "Tax Sales HSN Summary": taxSalesHsnReportConfig,
+      "Bill Customer Receivable": customerReceivableViewConfig,
+      "Complimentary Items Report": complimentaryItemsReportConfig,
+      "Discount Voucher": discountVoucherReportConfig
+    }[selectedReport];
+    if (config) return exportConfiguredReportCsv(selectedReport, config());
     toast("Report export queued and recorded in audit trail.");
     state.audit.unshift(audit("Exported report"));
     saveState();
   }
   if (action === "sales-report-show") {
     salesReportOptions = { ...salesReportOptions, shown: true, dateOpen: false, from: normalizeSalesDateInput(salesReportOptions.from), to: normalizeSalesDateInput(salesReportOptions.to) };
-    render();
+    return sharedWorkspace ? refreshSharedWorkspace() : render();
   }
   if (action === "gold-ledger-today") {
     goldDepositLedgerOptions = { ...goldDepositLedgerOptions, from: "06/08/2026", to: "06/08/2026" };
@@ -1315,6 +1386,7 @@ function handleAction(action, source) {
     stockReportOptions = { ...stockReportOptions, reportDateOpen: !stockReportOptions.reportDateOpen };
     render();
   }
+  if (action === "refresh-shared-stock-report" && sharedWorkspace) return refreshSharedWorkspace();
   if (action === "stock-date-set") {
     const reportFrom = normalizeSalesDateInput(stockReportOptions.reportFrom);
     const reportTo = normalizeSalesDateInput(stockReportOptions.reportTo);
@@ -1323,7 +1395,8 @@ function handleAction(action, source) {
     render();
   }
   if (action === "stock-date-today") {
-    stockReportOptions = { ...stockReportOptions, reportFrom: "13/07/2026", reportTo: "13/07/2026", stockLedgerFrom: "13/07/2026", stockLedgerTo: "13/07/2026" };
+    const today = sharedWorkspace ? new Date().toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" }) : "13/07/2026";
+    stockReportOptions = { ...stockReportOptions, reportFrom: today, reportTo: today, stockLedgerFrom: today, stockLedgerTo: today };
     render();
   }
   if (action === "stock-date-prev") {

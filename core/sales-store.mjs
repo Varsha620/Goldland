@@ -3,11 +3,18 @@ import { createHash } from "node:crypto";
 import { billFinancials, calculateBillLine, calculatePurchaseFinancials, calculateDirectPurchaseLine, directPurchaseFinancials } from "../src/shared/invoice-calculations.js";
 import { installWorkOrders } from "./work-order-store.mjs";
 import { readPilotReconciliation } from "./pilot-reconciliation.mjs";
-import { installJournal } from "./journal-store.mjs";
+import { installJournal, cashDocumentDate, validJournalDate } from "./journal-store.mjs";
 import { installStockDocuments } from "./stock-document-store.mjs";
 import { installOpeningStock } from "./opening-stock-store.mjs";
 import { installDiamondStock } from "./diamond-stock-store.mjs";
 import { installGoldDeposits } from "./gold-deposit-store.mjs";
+import { installRefinery } from "./refinery-store.mjs";
+import { installServiceJobs } from "./service-job-store.mjs";
+import { installComplimentary } from "./complimentary-store.mjs";
+import { purchaseLedgerEntries, saleLedgerEntries } from "./invoice-ledger.mjs";
+import { installPdc } from "./pdc-store.mjs";
+import { installSharedAudit, readSharedAudit, readSharedDiagnostics } from "./shared-utilities.mjs";
+import { installSchemes } from "./scheme-store.mjs";
 
 export class SaleConflict extends Error {}
 
@@ -75,6 +82,8 @@ export function openSalesStore(path) {
   const db = new DatabaseSync(path);
   let workOrders;
   let journal;
+  let pdc;
+  let schemes;
   try {
     db.exec(`
       PRAGMA foreign_keys = ON;
@@ -128,6 +137,34 @@ export function openSalesStore(path) {
       CREATE TABLE IF NOT EXISTS sale_payments (
         sale_id TEXT PRIMARY KEY REFERENCES sales (sale_id),
         snapshot TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS sale_toolbar_details (
+        sale_id TEXT PRIMARY KEY REFERENCES sales(sale_id),
+        notes TEXT NOT NULL, payment_mode TEXT NOT NULL, reposted_at TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS sale_replacements (
+        original_id TEXT PRIMARY KEY REFERENCES sales(sale_id),
+        replacement_id TEXT NOT NULL UNIQUE REFERENCES sales(sale_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS invoice_order_advances (
+        order_id TEXT PRIMARY KEY, reference TEXT NOT NULL, customer_id TEXT NOT NULL,
+        amount_paise INTEGER NOT NULL CHECK (amount_paise > 0), recorded_by TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS invoice_order_redemptions (
+        sale_id TEXT PRIMARY KEY REFERENCES sales(sale_id), order_id TEXT NOT NULL REFERENCES invoice_order_advances(order_id)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS invoice_order_redemptions_order ON invoice_order_redemptions(order_id);
+      CREATE TABLE IF NOT EXISTS pilot_sales_orders (
+        id TEXT PRIMARY KEY, reference TEXT NOT NULL COLLATE NOCASE UNIQUE, customer_id TEXT NOT NULL,
+        revision INTEGER NOT NULL, request_id TEXT NOT NULL, base_paise INTEGER NOT NULL, document TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS pilot_order_movements (
+        id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES pilot_sales_orders(id),
+        amount_paise INTEGER NOT NULL, document TEXT NOT NULL, reversed INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS legacy_order_imports (
+        kind TEXT NOT NULL, source_id TEXT NOT NULL, payload TEXT NOT NULL,
+        PRIMARY KEY (kind, source_id)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS pilot_sale_trade (
         sale_id TEXT PRIMARY KEY REFERENCES sales(sale_id),
@@ -220,8 +257,10 @@ export function openSalesStore(path) {
       ) STRICT;
       COMMIT;
     `);
-    workOrders = installWorkOrders(db, transaction);
-    journal = installJournal(db, transaction);
+    journal = installJournal(db, transaction, resolveSettlementInvoice);
+    pdc = installPdc(db, transaction, SaleConflict, journal);
+    schemes = installSchemes(db, transaction, SaleConflict, journal);
+    workOrders = installWorkOrders(db, transaction, journal);
   } catch (error) {
     db.close();
     throw error;
@@ -249,6 +288,13 @@ export function openSalesStore(path) {
     WHERE correction_id = ?`);
   const findItemDetails = db.prepare("SELECT item_name AS itemName FROM tag_item_details WHERE barcode = ?");
   const findIntakeTag = db.prepare("SELECT tag_data FROM stock_intake_tags WHERE barcode = ?");
+  const refinery = installRefinery(db, transaction, SaleConflict, workOrders,
+    (barcode) => Boolean(findTag.get(barcode)) || diamondStock.has(barcode) || goldDeposits.has(barcode));
+  const serviceJobs = installServiceJobs(db, transaction, SaleConflict);
+  const complimentary = installComplimentary(db, transaction, SaleConflict);
+  const isComplimentary = (kind) => ["complimentary-purchase", "complimentary-issue"].includes(kind);
+  const isService = (kind) => ["service-new", "service-close"].includes(kind);
+  const isRefinery = (kind) => ["refinery-issue", "refinery-return", "refinery-final", "melting-issue", "melting-return"].includes(kind);
   const stockRegister = db.prepare(`
     SELECT s.barcode, s.gross_units AS grossUnits, s.stone_units AS stoneUnits, n.item_name AS itemName,
       1 + EXISTS(SELECT 1 FROM pilot_stock_pairs p WHERE p.barcode = s.barcode) AS qty,
@@ -257,11 +303,13 @@ export function openSalesStore(path) {
            WHEN d.kind = 'purchase-return' THEN 'Returned to Supplier'
            WHEN d.kind = 'stock-adjustment' THEN 'Adjusted Out'
            WHEN a.barcode IS NOT NULL THEN 'Sold Out'
+           WHEN rf.barcode IS NOT NULL THEN 'Refined Out'
            WHEN w.barcode IS NOT NULL THEN 'Issued for Work Order' ELSE 'Available' END AS status
     FROM tagged_stock s LEFT JOIN tag_item_details n USING (barcode)
     LEFT JOIN stock_intake_tags t USING (barcode) LEFT JOIN stock_intakes i USING (intake_id)
     LEFT JOIN sale_tags a USING (barcode)
     LEFT JOIN pilot_work_tags w ON w.barcode = s.barcode AND w.return_id IS NULL
+    LEFT JOIN pilot_refinery_closed_tags rf ON rf.barcode = s.barcode
     LEFT JOIN pilot_stock_holds h ON h.barcode = s.barcode
     LEFT JOIN pilot_stock_documents d ON d.id = h.document_id
     LEFT JOIN pilot_stock_locations l ON l.barcode = s.barcode
@@ -277,7 +325,7 @@ export function openSalesStore(path) {
   const reverseIntake = db.prepare("INSERT INTO pilot_intake_reversals VALUES (?, ?, ?, ?)");
   const barcodeReceipts = db.prepare(`SELECT intake_id AS id FROM stock_intakes i WHERE kind = 'receipt' AND EXISTS (
     SELECT 1 FROM stock_intake_tags t WHERE t.intake_id=i.intake_id AND json_type(t.tag_data, '$.details.entryDate') = 'text'
-  ) ORDER BY posted_at DESC, rowid DESC LIMIT 100`);
+  ) ORDER BY posted_at DESC, rowid DESC LIMIT ?`);
   const findTag = db.prepare(`
     SELECT barcode, gross_units AS grossUnits, stone_units AS stoneUnits,
            1 + EXISTS(SELECT 1 FROM pilot_stock_pairs p WHERE p.barcode = tagged_stock.barcode) AS qty,
@@ -305,17 +353,17 @@ export function openSalesStore(path) {
   const directPurchases = db.prepare(`SELECT id FROM pilot_purchase_invoices WHERE json_extract(invoice, '$.kind') = 'direct'
     ORDER BY rowid DESC LIMIT 100`);
   const stockDocuments = installStockDocuments(db, transaction, {
-    Conflict: SaleConflict, findTag, findLocation, updateWeights, findItemDetails, findIntakeTag, findPricing,
+    Conflict: SaleConflict, findTag, findLocation, updateWeights, findItemDetails, findIntakeTag, findPricing, journal,
     findPurchase: (id) => JSON.parse(findPurchase.get(id)?.invoice ?? "null"),
     latestCorrection: (barcode) => latestCorrection.get(barcode)
   });
   const openingStock = installOpeningStock(db, transaction, SaleConflict);
   const diamondStock = installDiamondStock(db, transaction, SaleConflict,
-    (barcode) => Boolean(findTag.get(barcode)) || goldDeposits.has(barcode), journal);
+    (barcode) => Boolean(findTag.get(barcode)) || goldDeposits.has(barcode) || refinery.hasOutput(barcode), journal);
   const goldDeposits = installGoldDeposits(db, transaction, SaleConflict,
-    (barcode) => Boolean(findTag.get(barcode)) || diamondStock.has(barcode));
+    (barcode) => Boolean(findTag.get(barcode)) || diamondStock.has(barcode) || refinery.hasOutput(barcode));
   const isGoldDeposit = (kind) => ["gold-deposit", "gold-withdrawal"].includes(kind);
-  const isWorkScreen = (kind) => ["sample-issue", "sample-return", "polishing-work"].includes(kind);
+  const isWorkScreen = (kind) => ["sample-issue", "sample-return", "polishing-work", "smith-work", "cash-weight-smith", "jeweller-work", "cash-weight-jeweller"].includes(kind);
   const receiptHistory = db.prepare(`SELECT intake_id AS id,
     CASE WHEN substr(intake_id, 1, 3) = 'EX-' AND EXISTS (
       SELECT 1 FROM pilot_sale_trade WHERE sale_id = substr(intake_id, 4)
@@ -342,7 +390,9 @@ export function openSalesStore(path) {
   const workHistory = db.prepare(`SELECT o.id, o.posted_at AS at, o.posted_by AS by, w.return_id AS returnId,
     r.posted_at AS returnedAt, r.posted_by AS returnedBy, w.gross_units AS grossUnits, w.stone_units AS stoneUnits
     FROM pilot_work_tags w JOIN pilot_work_orders o ON o.id = w.order_id
-    LEFT JOIN pilot_work_returns r ON r.id = w.return_id WHERE w.barcode = ?`);
+    LEFT JOIN pilot_work_returns r ON r.id = w.return_id WHERE w.barcode = ?
+      AND NOT EXISTS (SELECT 1 FROM pilot_refinery_work_orders rf WHERE rf.order_id = o.id)
+      AND NOT EXISTS (SELECT 1 FROM pilot_melting_work_orders m WHERE m.order_id = o.id)`);
   const weightHistory = db.prepare(`SELECT correction_id AS id, posted_at AS at, posted_by AS by, reversed_at AS reversedAt,
     reversed_by AS reversedBy, reversal_reason AS reason, before_gross AS beforeGross, before_stone AS beforeStone,
     after_gross AS afterGross, after_stone AS afterStone
@@ -375,6 +425,26 @@ export function openSalesStore(path) {
   const claims = db.prepare("SELECT barcode FROM pilot_return_claims WHERE original_id = ? ORDER BY barcode");
   const releaseReturnClaims = db.prepare("DELETE FROM pilot_return_claims WHERE return_id = ?");
   const tagOwner = db.prepare("SELECT sale_id AS id FROM sale_tags WHERE barcode = ?");
+  const toolbarDetails = db.prepare("SELECT notes, payment_mode AS paymentMode, reposted_at AS repostedAt FROM sale_toolbar_details WHERE sale_id = ?");
+  const findReplacement = db.prepare("SELECT replacement_id AS id FROM sale_replacements WHERE original_id = ?");
+  const advanceById = db.prepare("SELECT order_id AS id, reference, customer_id AS customerId, amount_paise AS amountPaise FROM invoice_order_advances WHERE order_id = ?");
+  const advanceForSale = db.prepare("SELECT order_id AS id FROM invoice_order_redemptions WHERE sale_id = ?");
+  const activeRedemption = db.prepare(`SELECT r.sale_id AS id FROM invoice_order_redemptions r
+    WHERE r.order_id = ? AND NOT EXISTS (SELECT 1 FROM sale_reversals v WHERE v.sale_id = r.sale_id)`);
+  const availableAdvances = db.prepare(`SELECT a.order_id AS id, a.reference, a.amount_paise AS amountPaise FROM invoice_order_advances a
+    WHERE a.customer_id = ? AND NOT EXISTS (SELECT 1 FROM invoice_order_redemptions r WHERE r.order_id = a.order_id
+      AND NOT EXISTS (SELECT 1 FROM sale_reversals v WHERE v.sale_id = r.sale_id)) ORDER BY a.reference`);
+  const orderRow = db.prepare("SELECT * FROM pilot_sales_orders WHERE id = ?");
+  const orderMovements = db.prepare("SELECT COALESCE(SUM(amount_paise),0) AS amount FROM pilot_order_movements WHERE order_id = ? AND reversed = 0");
+  const orderAnchor = db.prepare("INSERT OR IGNORE INTO invoice_order_advances VALUES (?, ?, ?, ?, ?)");
+  const currentAdvance = (id) => {
+    const advance = advanceById.get(id);
+    const order = orderRow.get(id);
+    return order && advance ? { ...advance, amountPaise: order.base_paise + orderMovements.get(id).amount } : advance;
+  };
+  const insertReplacement = db.prepare("INSERT INTO sale_replacements VALUES (?, ?)");
+  const saveToolbarDetails = db.prepare(`INSERT INTO sale_toolbar_details VALUES (?, ?, ?, ?)
+    ON CONFLICT(sale_id) DO UPDATE SET notes=excluded.notes, payment_mode=excluded.payment_mode, reposted_at=excluded.reposted_at`);
   const releaseReturnedTag = db.prepare("DELETE FROM sale_tags WHERE barcode = ? AND sale_id = ?");
 
   function getSale(id) {
@@ -385,22 +455,34 @@ export function openSalesStore(path) {
     const trade = JSON.parse(findTrade.get(id)?.snapshot ?? "null");
     const savedLines = lines === null ? null : JSON.parse(lines);
     const returnedBarcodes = claims.all(id).map(({ barcode }) => barcode);
+    const supersededBy = findReplacement.get(id)?.id;
+    const advanceId = advanceForSale.get(id)?.id;
     return {
       ...sale,
       barcodes: savedLines ? savedLines.map(({ barcode }) => barcode).sort() : findSaleTags.all(id, id).map(({ barcode }) => barcode),
       lines: savedLines,
       ...(trade && { totalPaise: trade.totalPaise, exchangeLines: trade.exchangeLines,
         returnLines: trade.returnLines, originalSaleId: trade.originalSaleId }),
+      ...(trade?.header && { header: trade.header }),
+      ...(trade?.couponPaise && { couponPaise: trade.couponPaise }),
+      ...(trade?.roundOffPaise && { roundOffPaise: trade.roundOffPaise }),
+      ...(trade?.adjustmentsPaise && { adjustmentsPaise: trade.adjustmentsPaise }),
       ...(returnedBarcodes.length && { returnedBarcodes }),
+      ...(supersededBy && { supersededBy }),
+      ...(advanceId && { orderAdvance: { ...advanceById.get(advanceId), amountPaise: trade.adjustmentsPaise.salesOrder } }),
       discountPaise: terms?.discountPaise ?? 0,
       customer: JSON.parse(terms?.customer ?? "null"),
+      ...toolbarDetails.get(id),
       payment: JSON.parse(findPayment.get(id)?.snapshot ?? "null"),
       reversal: reversedAt ? { reversedBy, reversedAt, reason } : null
     };
   }
 
-  function transaction(write) {
-    db.exec("BEGIN IMMEDIATE");
+  let transactionOpen = false;
+  function transaction(write, mode = "IMMEDIATE") {
+    if (transactionOpen) return write();
+    db.exec(mode === "DEFERRED" ? "BEGIN" : "BEGIN IMMEDIATE");
+    transactionOpen = true;
     try {
       const result = write();
       db.exec("COMMIT");
@@ -408,13 +490,24 @@ export function openSalesStore(path) {
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
+    } finally {
+      transactionOpen = false;
     }
   }
 
-  function priceTags(tags) {
+  function priceTags(tags, pricingEdits = {}) {
+    if (!pricingEdits || Array.isArray(pricingEdits) || typeof pricingEdits !== "object") throw new TypeError("Invalid sale pricing.");
+    const allowed = ["qty", "rate", "va", "vaDiscountPct", "stoneCharge", "discount", "taxPct", "cessPct", "wastage", "dmdAmount"];
+    for (const [barcode, edits] of Object.entries(pricingEdits)) {
+      if (!tags.has(barcode) || !edits || Array.isArray(edits) || typeof edits !== "object" ||
+          Object.entries(edits).some(([key, value]) => !allowed.includes(key) || !Number.isFinite(value) || value < 0 ||
+            value > (key.endsWith("Pct") ? 100 : 100_000_000))) throw new TypeError("Invalid sale pricing for the selected barcode.");
+    }
     const lines = Array.from(tags, (barcode) => {
       const tag = findTag.get(barcode);
       if (!tag?.available) throw new SaleConflict(`Barcode ${barcode} is unavailable.`);
+      const edits = Object.hasOwn(pricingEdits, barcode) ? pricingEdits[barcode] : {};
+      if (edits.qty !== undefined && edits.qty !== tag.qty) throw new SaleConflict(`Sell the full tagged quantity for ${barcode}.`);
       if (findLocation.get(barcode)) throw new SaleConflict(`Barcode ${barcode} is outside Main Stock.`);
       const pricing = findPricing.get(barcode);
       if (!pricing) throw new SaleConflict(`Barcode ${barcode} has no pilot pricing.`);
@@ -434,11 +527,12 @@ export function openSalesStore(path) {
         ...(edit && { wastage: edit.wastage, huid: edit.bisUid, model: edit.model }),
         ...(edit?.useEditedMakingCharge && { mcPerGm: edit.mcGram, makingCharge: edit.mc }),
         taxPct: pricing.taxBasisPoints / 100,
-        cessPct: pricing.cessBasisPoints / 100
+        cessPct: pricing.cessBasisPoints / 100,
+        ...edits
       });
     });
     const { invoiceTotal } = billFinancials({ sections: { sales: lines, exchange: [], return: [] } });
-    const totalPaise = nonNegativeInteger(invoiceTotal * 100, "calculated invoice total");
+    const totalPaise = nonNegativeInteger(Math.round(invoiceTotal * 100), "calculated invoice total");
     return { lines, totalPaise, quote: quoteHash(lines) };
   }
 
@@ -457,14 +551,17 @@ export function openSalesStore(path) {
     });
   }
 
-  function tradePreview(tags, exchange, originalSaleId, returnTags) {
-    if (originalSaleId ? (!returnTags.size || tags.size || exchange.length) : (!tags.size || returnTags.size)) {
+  function tradePreview(tags, exchange, originalSaleId, returnTags, pricingEdits = {}) {
+    if ((!tags.size && !returnTags.size) || (originalSaleId && !returnTags.size)) {
       throw new TypeError("Enter stock to sell or select items from one original invoice to return.");
     }
-    const { lines } = priceTags(tags);
+    const { lines } = priceTags(tags, pricingEdits);
     const exchangeLines = exchangeSnapshot(exchange);
     let returnLines = [];
-    if (originalSaleId) {
+    if (returnTags.size) {
+      const owners = new Set([...returnTags].map((barcode) => tagOwner.get(barcode)?.id));
+      if (!originalSaleId && owners.size === 1) originalSaleId = owners.values().next().value;
+      if (!originalSaleId) throw new SaleConflict("Return barcodes must belong to one active original invoice.");
       const sales = getSale(originalSaleId);
       if (!sales?.lines?.length || sales.reversal) throw new SaleConflict("Choose an active original sales invoice.");
       returnLines = [...returnTags].map((barcode) => {
@@ -475,10 +572,10 @@ export function openSalesStore(path) {
         return { ...line, description: line.description || "From sales bill" };
       });
     }
-    const totalPaise = billFinancials({ sections: { sales: lines, exchange: exchangeLines, return: returnLines } }).invoiceTotal * 100;
+    const totalPaise = Math.round(billFinancials({ sections: { sales: lines, exchange: exchangeLines, return: returnLines } }).invoiceTotal * 100);
     const quote = exchangeLines.length || returnLines.length
       ? quoteHash([{ lines, exchangeLines, returnLines, originalSaleId }]) : quoteHash(lines);
-    return { lines, exchangeLines, returnLines, totalPaise, quote };
+    return { lines, exchangeLines, returnLines, totalPaise, quote, originalSaleId };
   }
 
   function addPricedTag(tag) {
@@ -518,7 +615,30 @@ export function openSalesStore(path) {
     const row = findPurchase.get(id);
     if (!row) return null;
     const reversal = getIntakeReversal.get(id);
-    return { ...JSON.parse(row.invoice), ...(reversal && { reversal }) };
+    const invoice = JSON.parse(row.invoice);
+    return { ...invoice, ...(reversal && { reversal }) };
+  }
+
+  db.exec(`CREATE TABLE IF NOT EXISTS pilot_day_lock (
+    id INTEGER PRIMARY KEY CHECK (id = 1), start_date TEXT NOT NULL, end_date TEXT NOT NULL,
+    actor TEXT NOT NULL, locked_at TEXT NOT NULL
+  ) STRICT`);
+  const dayLock = db.prepare('SELECT start_date AS "from", end_date AS "to", actor AS user, locked_at AS lockedAt FROM pilot_day_lock WHERE id = 1');
+  const utilityAudit = installSharedAudit(db);
+
+  function resolveSettlementInvoice(collection, reference, party) {
+    if (!reference) throw new TypeError("Enter the posted invoice number.");
+    const records = collection
+      ? db.prepare("SELECT sale_id AS id FROM sale_invoice_details").all().map(({ id }) => getSale(id))
+      : db.prepare("SELECT id FROM pilot_purchase_invoices").all().map(({ id }) => getPurchase(id));
+    const matches = records.filter((record) => !record.reversal && (collection ? record.customer?.name : record.supplier) === party &&
+      [record.id, record.header?.entryNo, record.header?.billNo, record.reference].includes(reference));
+    if (matches.length !== 1) throw new SaleConflict("Select a unique active invoice for this party.");
+    const [invoice] = matches;
+    const duePaise = collection ? (invoice.lines.length && !invoice.payment?.refundPaise ? invoice.payment?.balancePaise : 0) :
+      Math.round(invoice.financials.accountBalance * 100);
+    if (!(duePaise > 0)) throw new SaleConflict("This invoice has no outstanding balance.");
+    return { id: invoice.id, duePaise };
   }
 
   function persistStockIntake(input) {
@@ -553,7 +673,7 @@ export function openSalesStore(path) {
           })) throw new SaleConflict("Stock intake ID already belongs to a different posting.");
     } else {
       if (findIntakeReference.get(kind, source)) throw new SaleConflict("This stock reference has already been posted.");
-      for (const tag of items) if (findTag.get(tag.barcode) || diamondStock.has(tag.barcode) || goldDeposits.has(tag.barcode)) {
+      for (const tag of items) if (findTag.get(tag.barcode) || diamondStock.has(tag.barcode) || goldDeposits.has(tag.barcode) || refinery.hasOutput(tag.barcode)) {
         throw new SaleConflict(`Barcode ${tag.barcode} already exists.`);
       }
     }
@@ -575,6 +695,9 @@ export function openSalesStore(path) {
     diamondStock,
     getBarcodeEdit: (barcode) => transaction(() => stockDocuments.getBarcodeEdit(barcode)),
     postStockDocument(kind, input) {
+      if (isComplimentary(kind)) return complimentary.post(kind, input);
+      if (isService(kind)) return serviceJobs.post(kind, input);
+      if (isRefinery(kind)) return refinery.post(kind, input);
       if (isGoldDeposit(kind)) return goldDeposits.post(kind, input);
       if (isWorkScreen(kind)) return workOrders.postWorkScreen(kind, input);
       if (kind === "item-transfer") {
@@ -588,31 +711,56 @@ export function openSalesStore(path) {
       }
       return stockDocuments.postStockDocument(kind, input);
     },
-    reverseStockDocument: (kind, id, input) => isGoldDeposit(kind) ? goldDeposits.reverse(kind, id, input) :
+    reverseStockDocument: (kind, id, input) => isComplimentary(kind) ? complimentary.reverse(kind, id, input) : isService(kind) ? serviceJobs.reverse(kind, id, input) : isRefinery(kind) ? refinery.reverse(kind, id, input) :
+      isGoldDeposit(kind) ? goldDeposits.reverse(kind, id, input) :
+      isWorkScreen(kind) ? workOrders.reverseWorkScreen(kind, id, input, (barcode, returnedAt) =>
+        (stockDocuments.latestDocument(barcode)?.postedAt ?? "") >= returnedAt ||
+        (latestCorrection.get(barcode)?.postedAt ?? "") >= returnedAt) :
       kind === "item-transfer" && diamondStock.get(id, kind)
         ? diamondStock.reverse(kind, id, input) : stockDocuments.reverseStockDocument(kind, id, input),
-    getStockDocument: (kind, id) => isGoldDeposit(kind) ? goldDeposits.get(kind, id) : isWorkScreen(kind) ? workOrders.getWorkScreen(kind, id) :
+    getStockDocument: (kind, id) => isComplimentary(kind) ? complimentary.get(kind, id) : isService(kind) ? serviceJobs.get(kind, id) : isRefinery(kind) ? refinery.get(kind, id) :
+      isGoldDeposit(kind) ? goldDeposits.get(kind, id) : isWorkScreen(kind) ? workOrders.getWorkScreen(kind, id) :
       stockDocuments.getStockDocument(kind, id) ?? (kind === "item-transfer" ? diamondStock.get(id, kind) : null),
-    listStockDocuments: (kind) => isGoldDeposit(kind) ? goldDeposits.list(kind) : isWorkScreen(kind) ? workOrders.listWorkScreens(kind) : kind === "item-transfer"
+    listStockDocuments: (kind) => isComplimentary(kind) ? complimentary.list(kind) : isService(kind) ? serviceJobs.list(kind).slice(0, 100) : isRefinery(kind) ? refinery.list(kind).slice(0, 100) :
+      isGoldDeposit(kind) ? goldDeposits.list(kind) : isWorkScreen(kind) ? workOrders.listWorkScreens(kind) : kind === "item-transfer"
       ? [...stockDocuments.listStockDocuments(kind), ...diamondStock.list(kind)]
         .sort((a, b) => b.postedAt.localeCompare(a.postedAt)).slice(0, 100)
       : stockDocuments.listStockDocuments(kind),
     nextGoldDepositNumber: goldDeposits.autoNumber,
+    getComplimentaryOptions: (kind) => ({ nextEntryNo: complimentary.next(kind), complimentaryStock: complimentary.stock() }),
+    getServiceOptions: (kind) => ({
+      nextEntryNo: serviceJobs.next(kind),
+      serviceJobs: serviceJobs.list("service-new").filter(({ reversal }) => !reversal),
+      serviceClosures: serviceJobs.list("service-close").filter(({ reversal }) => !reversal)
+    }),
+    getRefineryOptions: (kind) => ({
+      nextEntryNo: refinery.next(kind),
+      refineryIssues: refinery.list("refinery-issue").filter(({ reversal }) => !reversal),
+      refineryReturns: refinery.list("refinery-return").filter(({ reversal }) => !reversal),
+      refineryFinals: refinery.list("refinery-final").filter(({ reversal }) => !reversal),
+      meltingIssues: refinery.list("melting-issue").filter(({ reversal }) => !reversal),
+      meltingReturns: refinery.list("melting-return").filter(({ reversal }) => !reversal)
+    }),
     getWorkScreenOptions: (kind) => ({
       nextEntryNo: workOrders.nextScreenNumber(kind),
-      pendingTags: workOrders.pendingWorkTags(kind === "polishing-work" ? "polishing" : "sample")
+      pendingTags: workOrders.pendingWorkTags(["smith-work", "cash-weight-smith"].includes(kind) ? "smith" : kind === "polishing-work" ? "polishing" : ["jeweller-work", "cash-weight-jeweller"].includes(kind) ? "jeweller" : "sample"),
+      ...(["jeweller-work", "cash-weight-jeweller"].includes(kind) && { jewellerRecords: workOrders.activeJewellerRecords(),
+        jewellerCashRecords: workOrders.activeJewellerCashRecords() }),
+      ...(["smith-work", "cash-weight-smith"].includes(kind) && { smithRecords: workOrders.activeSmithRecords(),
+        smithCashRecords: workOrders.activeSmithCashRecords() })
     }),
-    getBarcodeHistory(value) {
-      return transaction(() => {
+    getBarcodeHistory(value, read = transaction) {
+      return read(() => {
         const barcode = requiredText(value, "Barcode").toUpperCase();
         if (diamondStock.has(barcode)) return diamondStock.history(barcode);
         if (goldDeposits.has(barcode)) return goldDeposits.history(barcode);
+        if (refinery.hasOutput(barcode)) return refinery.history(barcode);
         const tag = findTag.get(barcode);
         if (!tag) return null;
         const empty = { qty: 0, gross: 0, stone: 0 };
         const weight = (gross, stone, qty = tag.qty) => ({ qty, gross: gross / 10000, stone: stone / 10000 });
         const receipt = receiptHistory.get(barcode);
-        const events = stockDocuments.documentHistory(barcode).map(({ added, deducted, ...event }) => event);
+        const events = [...stockDocuments.documentHistory(barcode).map(({ added, deducted, ...event }) => event), ...refinery.history(barcode)];
         if (receipt) {
           const { grossUnits, stoneUnits, qty = 1 } = JSON.parse(receipt.detail);
           const { detail, ...event } = receipt;
@@ -639,6 +787,15 @@ export function openSalesStore(path) {
           if (work.returnedAt) events.push({ id: work.returnId, kind: "work-return", at: work.returnedAt,
             by: work.returnedBy, before: empty, after: before });
         }
+        for (const { original, reversal, documentId } of workOrders.reversedWorkHistory(barcode)) {
+          const balance = weight(original.grossUnits, original.stoneUnits);
+          const issue = original.kind === "work-issue";
+          const before = issue ? balance : empty;
+          const after = issue ? empty : balance;
+          events.push({ id: original.id, kind: original.kind, at: original.at, by: original.by, before, after },
+            { id: documentId, kind: `${original.kind}-reversal`, at: reversal.reversedAt, by: reversal.reversedBy,
+              reason: reversal.reason, before: after, after: before });
+        }
         for (const change of weightHistory.all(barcode)) {
           const before = weight(change.beforeGross, change.beforeStone);
           const after = weight(change.afterGross, change.afterStone);
@@ -650,7 +807,7 @@ export function openSalesStore(path) {
           Number(!["opening", "receipt"].includes(a.kind)) - Number(!["opening", "receipt"].includes(b.kind)));
       });
     },
-    getStockRegister() {
+    getStockRegister({ barcodeDetails = false } = {}) {
       const gold = stockRegister.all().map(({ barcode, grossUnits, stoneUnits, qty, itemName, tagData, intakeKind, receivedAt, status, stockLocation }) => {
         const edit = stockDocuments.editDetails(barcode);
         const intake = JSON.parse(tagData ?? "null");
@@ -683,6 +840,9 @@ export function openSalesStore(path) {
         return { id: barcode, barcode, item: itemName || barcode, itemName: itemName || barcode,
           itemId: details.itemId || "", huid: details.bisUid || "", purity: details.purity || "",
           description: details.description || "",
+          ...(barcodeDetails && { barcodeDetails: Object.fromEntries(["entryNo", "itemType", "stoneMode", "mc", "mcGram", "other", "price",
+            "smith", "pmcGram", "pmc", "model", "size"].filter((field) => details[field] !== undefined)
+            .map((field) => [field, details[field]])) }),
           ...(pricing ? { rate: pricing.ratePaise / 100, va: edit?.va ?? pricing.vaBasisPoints / 100,
             stoneCharge: edit?.stoneCharge ?? pricing.stoneChargePaise / 100, saleTaxPct: pricing.taxBasisPoints / 100,
             cessPct: pricing.cessBasisPoints / 100 } : {}),
@@ -692,22 +852,116 @@ export function openSalesStore(path) {
           net: available ? net : 0, opening: openingUnits / 10000, addition, deduction, closing: available ? net : 0,
           ...(stockLocation && { stockLocation }), status, date: details.entryDate || receivedAt?.slice(0, 10) || "" };
       });
-      return [...gold, ...diamondStock.stock(), ...goldDeposits.stock()].sort((a, b) => a.barcode.localeCompare(b.barcode));
+      return [...gold, ...diamondStock.stock(), ...goldDeposits.stock(), ...refinery.stock()].sort((a, b) => a.barcode.localeCompare(b.barcode));
+    },
+    getReportSources(scope, { includeHistory = false } = {}) {
+      return transaction(() => {
+        const masters = JSON.parse(db.prepare("SELECT data FROM shared_masters WHERE singleton = 1").get()?.data ?? "{}");
+        if (scope === "stock") {
+          const purchaseReceipts = db.prepare("SELECT id FROM pilot_purchase_invoices").all().map(({ id }) => id);
+          return { masters, purchaseReceipts, stock: this.getStockRegister().map((tag) => ({
+            ...tag, history: this.getBarcodeHistory(tag.barcode, (read) => read())
+          })) };
+        }
+        const sales = db.prepare("SELECT sale_id AS id FROM sale_invoice_details ORDER BY sale_id").all()
+          .map(({ id }) => getSale(id));
+        const receipts = journal.listReportVouchers("cash-receipt");
+        const payments = journal.listReportVouchers("cash-payment");
+        if (scope === "financial") return { masters, sales, receipts, payments, ledger: journal.listLedgerRows() };
+        const purchases = db.prepare("SELECT id FROM pilot_purchase_invoices ORDER BY rowid DESC").all()
+          .map(({ id }) => getPurchase(id));
+        const purchaseReturns = ["purchase-return", "direct-purchase-return"].flatMap((kind) => stockDocuments.listStockDocuments(kind, -1));
+        const diamonds = Object.fromEntries(["Diamond Purchase", "Diamond Purchase Return", "DMD Stone Purchase", "DMD Sales WholeSales", "DMD Sales Return"]
+          .map((kind) => [kind, diamondStock.list(kind, -1)]));
+        const stock = this.getStockRegister();
+        return { masters, sales, purchases, purchaseReturns, diamonds, receipts, payments, stock,
+          expenses: journal.listReportVouchers("expense"), schemeCollections: schemes.reportCollections(),
+          deposits: journal.listReportVouchers("bank-deposit"), withdrawals: journal.listReportVouchers("bank-withdrawal"),
+          adjustments: stockDocuments.listStockDocuments("stock-adjustment", -1),
+          ...(scope === "operations" && {
+            ledger: journal.listLedgerRows(),
+            barcodeReceipts: barcodeReceipts.all(-1).map(({ id }) => getStockIntake(id)),
+            billwiseCollections: journal.listReportVouchers("billwise-collection"),
+            billwisePayments: journal.listReportVouchers("billwise-payment"),
+            salesOrders: this.listSalesOrders().orders,
+            ...(includeHistory && { stock: stock.map((tag) => ({
+              ...tag, history: this.getBarcodeHistory(tag.barcode, (read) => read())
+            })) }),
+            work: Object.fromEntries(["smith-work", "jeweller-work", "cash-weight-smith", "cash-weight-jeweller"]
+              .map((kind) => [kind, workOrders.listWorkScreens(kind, -1)])),
+            refinery: Object.fromEntries(["refinery-issue", "refinery-return", "refinery-final", "melting-issue", "melting-return"]
+              .map((kind) => [kind, refinery.list(kind)])),
+            transfers: [...stockDocuments.listStockDocuments("item-transfer", -1), ...diamondStock.list("item-transfer", -1)],
+            goldDeposits: goldDeposits.list("gold-deposit", -1), goldWithdrawals: goldDeposits.list("gold-withdrawal", -1),
+            complimentaryPurchases: complimentary.list("complimentary-purchase", -1),
+            complimentaryIssues: complimentary.list("complimentary-issue", -1), complimentaryStock: complimentary.stock()
+          }),
+          ...(scope === "day-account" && {
+            ledger: journal.listDayAccountRows(),
+            billwiseCollections: journal.listReportVouchers("billwise-collection"),
+            ...this.listSalesOrders(),
+            schemeSettlements: schemes.reportSettlements(),
+            work: Object.fromEntries(["smith-work", "jeweller-work"].map((kind) => [kind, workOrders.listWorkScreens(kind, -1)])),
+            refineryFinals: refinery.list("refinery-final"),
+            serviceJobs: serviceJobs.list("service-new"), serviceClosures: serviceJobs.list("service-close")
+          }) };
+      }, "DEFERRED");
     },
     ...journal,
+    getDiagnostics: () => transaction(() => readSharedDiagnostics(db), "DEFERRED"),
+    getAuditEvents: () => readSharedAudit(db),
+    getDayLock() {
+      const row = dayLock.get();
+      return row ? { locked: true, ...row } : { locked: false, from: "", to: "", user: "", lockedAt: "" };
+    },
+    setDayLock({ command, from, to }, actor) {
+      return transaction(() => {
+        if (command === "unlock") {
+          const previous = dayLock.get();
+          db.prepare("DELETE FROM pilot_day_lock WHERE id = 1").run();
+          if (previous) utilityAudit(actor, "Accounting days unlocked", `${previous.from} to ${previous.to}`);
+        }
+        else {
+          if (command !== "lock" || !validJournalDate(from) || !validJournalDate(to) || from > to) {
+            throw new TypeError("Choose a valid accounting date range.");
+          }
+          const existing = dayLock.get();
+          if (existing && (existing.from !== from || existing.to !== to)) throw new SaleConflict("Unlock the current date range first.");
+          db.prepare("INSERT OR IGNORE INTO pilot_day_lock VALUES (1, ?, ?, ?, ?)").run(from, to, actor, new Date().toISOString());
+          if (!existing) utilityAudit(actor, "Accounting days locked", `${from} to ${to}`);
+        }
+        return this.getDayLock();
+      });
+    },
+    assertPostingDates(values) {
+      const lock = dayLock.get();
+      if (!lock) return;
+      for (const value of values) {
+        const day = cashDocumentDate(value);
+        if (validJournalDate(day) && day >= lock.from && day <= lock.to) throw new SaleConflict(`Accounting date ${day} is locked.`);
+      }
+    },
+    reverseVoucher(kind, id, audit) {
+      return transaction(() => {
+        if (pdc.hasNormalBounce(id)) throw new SaleConflict("Reverse the Normal cheque bounce before reversing its bank voucher.");
+        return journal.reverseVoucher(kind, id, audit);
+      });
+    },
+    pdc,
+    schemes,
     listCashRows: journal.listCashRows,
     getReconciliation() {
-      return transaction(() => ({ ...readPilotReconciliation(db), journalBalances: journal.getJournalBalances() }));
+      return transaction(() => ({ ...readPilotReconciliation(db), journalBalances: journal.getJournalBalances() }), "DEFERRED");
     },
     addTag(input) {
       transaction(() => {
         const tag = normalizeStockTag(input, findSharedRate.get()?.ratePaise);
-        if (diamondStock.has(tag.barcode) || goldDeposits.has(tag.barcode)) throw new SaleConflict(`Barcode ${tag.barcode} already exists.`);
+        if (diamondStock.has(tag.barcode) || goldDeposits.has(tag.barcode) || refinery.hasOutput(tag.barcode)) throw new SaleConflict(`Barcode ${tag.barcode} already exists.`);
         addPricedTag(tag);
       });
     },
     getStockIntake,
-    listBarcodeReceipts: () => transaction(() => barcodeReceipts.all().map(({ id }) => getStockIntake(id))),
+    listBarcodeReceipts: () => transaction(() => barcodeReceipts.all(100).map(({ id }) => getStockIntake(id))),
     reverseBarcodeReceipt({ id, reason, reversedBy }) {
       return transaction(() => {
         const receipt = getStockIntake(id);
@@ -787,15 +1041,40 @@ export function openSalesStore(path) {
     },
     getPurchase,
     listDirectPurchases: () => transaction(() => directPurchases.all().map(({ id }) => getPurchase(id))),
-    reverseDirectPurchase({ id, reason, reversedBy }) {
+    listRegularPurchases: () => transaction(() => db.prepare(`SELECT id FROM pilot_purchase_invoices
+      WHERE COALESCE(json_extract(invoice, '$.kind'), '') <> 'direct' ORDER BY rowid DESC`).all().map(({ id }) => getPurchase(id))),
+    reversePurchase({ id, reason, reversedBy }) {
       return transaction(() => {
-        if (getPurchase(id)?.kind !== "direct") return null;
+        if (!getPurchase(id)) return null;
+        if (journal.hasActiveAllocation(id, false)) throw new SaleConflict("Reverse the bill-wise payment before reversing this purchase.");
         reverseIntakeStock(getStockIntake(id), reason, reversedBy);
-        return getPurchase(id);
+        const purchase = getPurchase(id);
+        journal.reverseDocumentJournalInTransaction("purchase", id, purchase.reversal);
+        return purchase;
       });
     },
-    postPurchase({ id, supplierId, reference, lines, amounts, postedBy, kind, header }) {
-      const request = JSON.stringify({ supplierId, reference, lines, amounts, postedBy, kind, header });
+    replacePurchase(originalId, input) {
+      return transaction(() => {
+        const original = getPurchase(originalId);
+        if (!original || original.kind === "direct") return null;
+        if (originalId === input.id) throw new SaleConflict("Choose a new purchase revision ID.");
+        const replacement = getPurchase(input.id);
+        const reason = `Replaced by purchase revision ${input.id}`;
+        if (original.reversal) {
+          if (replacement?.revisionOf !== originalId || original.reversal.reason !== reason) {
+            throw new SaleConflict("This purchase changed. Reopen the latest invoice.");
+          }
+          return this.postPurchase(input, originalId);
+        }
+        if (replacement) throw new SaleConflict("Purchase revision ID already exists.");
+        this.reversePurchase({ id: originalId, reason, reversedBy: input.postedBy });
+        const revised = this.postPurchase(input, originalId);
+        utilityAudit(input.postedBy, "Purchase invoice revised", revised.id);
+        return revised;
+      });
+    },
+    postPurchase({ id, supplierId, reference, lines, amounts, postedBy, kind, header }, revisionOf) {
+      const request = JSON.stringify({ supplierId, reference, lines, amounts, postedBy, kind, header, revisionOf });
       return transaction(() => {
         const existing = findPurchase.get(id);
         if (existing) {
@@ -819,20 +1098,23 @@ export function openSalesStore(path) {
           const inputs = Object.fromEntries(numericFields.filter((key) => line[key] !== undefined).map((key) => [key, line[key]]));
           const item = { ...inputs, qty: line.qty, barcode: (direct ? `DP-${id}-${index + 1}` : requiredText(line.barcode, "Barcode")).toUpperCase(),
             itemName: line.itemName.trim(), description: typeof line.description === "string" ? line.description : "",
-            itemId: typeof line.itemId === "string" ? line.itemId : "" };
+            itemId: typeof line.itemId === "string" ? line.itemId : "", ...(typeof line.item === "string" && { item: line.item }) };
           return direct ? calculateDirectPurchaseLine({ ...item, _editedField: line._editedField }) : calculateBillLine(item, "purchase");
         });
         const financials = direct ? directPurchaseFinancials({ ...amounts, lines: savedLines }) : calculatePurchaseFinancials(savedLines, amounts);
         if (Object.values(financials).some((value) => !Number.isFinite(value))) throw new TypeError("Invalid purchase totals.");
-        const intake = persistStockIntake({ id, kind: "receipt", reference, postedBy, tags: savedLines.map((line) => ({
+        const intake = persistStockIntake({ id, kind: "receipt", reference: revisionOf ? `Purchase revision ${id}` : reference, postedBy, tags: savedLines.map((line) => ({
           barcode: line.barcode, itemName: line.itemName, qty: line.qty, grossUnits: Math.round(line.gross * 10000),
           stoneUnits: Math.round(line.stone * 10000), sharedRate: true, taxBasisPoints: 300,
           details: { itemId: line.itemId, description: line.description }
         })) });
-        const invoice = { id, reference: intake.reference, postedBy, postedAt: intake.postedAt, supplierId,
+        const invoice = { id, reference, postedBy, postedAt: intake.postedAt, supplierId, ...(revisionOf && { revisionOf }),
           supplier: String(supplier.name || ""), lines: savedLines, amounts, financials,
-          ...(direct && { kind, header, address: String(supplier.address || ""), phone: String(supplier.phone || supplier.mobile || "") }) };
+          ...(direct && { kind }), ...(header && { header }),
+          ...((direct || header) && { address: String(supplier.address || ""), phone: String(supplier.phone || supplier.mobile || "") }) };
         insertPurchase.run(id, request, JSON.stringify(invoice));
+        journal.postDocumentJournalInTransaction({ ...invoice, kind: "purchase", label: direct ? "Direct Purchase" : "Purchase Invoice",
+          date: header?.date, entries: purchaseLedgerEntries(invoice) });
         return invoice;
       });
     },
@@ -843,43 +1125,235 @@ export function openSalesStore(path) {
       return { ...tag, ...(qty === 2 && { qty }), available: Boolean(tag.available) };
     },
     getSale,
-    listSales: () => transaction(() => recentSales.all().map(({ sale_id }) => getSale(sale_id))),
-    previewSale(barcodes, exchange = [], originalSaleId = "", returnBarcodes = []) {
-      return transaction(() => tradePreview(normalizedTags(barcodes, Boolean(originalSaleId)), exchange, originalSaleId, normalizedTags(returnBarcodes, true)));
+    listSalesOrders() {
+      return transaction(() => ({
+        orders: db.prepare("SELECT document, revision FROM pilot_sales_orders ORDER BY rowid DESC").all()
+          .map(({ document, revision }) => {
+            const order = JSON.parse(document);
+            return { ...order, revision, sharedRedeemed: Boolean(activeRedemption.get(order.id)) };
+          }),
+        movements: db.prepare("SELECT document FROM pilot_order_movements WHERE reversed = 0 ORDER BY rowid DESC").all()
+          .map(({ document }) => JSON.parse(document))
+      }));
     },
-    postSale({ id, barcodes, postedBy, quote, payment, customerId = "", discountPaise = 0,
-      exchange = [], originalSaleId = "", returnBarcodes = [] }) {
+    saveSalesOrder({ order, requestId, actor }, { historical = false } = {}) {
+      const id = requiredText(order?.id, "Sales order ID");
+      const customerId = requiredText(order?.customerId, "Shared customer ID");
+      const reference = requiredText(order.entryNo, "Sales order number");
+      if (![id, requestId].every((value) => typeof value === "string" && /^[\w-]{1,64}$/.test(value)) ||
+          reference.length > 120 || customerId.length > 120 || !Number.isSafeInteger(order.revision ?? 0)) throw new TypeError("Invalid sales order.");
+      const cash = nonNegativeInteger(Math.round(Number(order.paymentBreakup?.cash || 0) * 100), "order cash advance");
+      const card = nonNegativeInteger(Math.round(Number(order.adjustments?.card || 0) * 100), "order card advance");
+      const base = nonNegativeInteger(cash + card, "order advance");
+      return transaction(() => {
+        const old = orderRow.get(id);
+        const { revision: expected = 0, ...fields } = order;
+        const document = JSON.stringify({ ...fields, id, entryNo: reference, customerId, saved: true });
+        if (old?.request_id === requestId) {
+          if (old.document !== document) throw new SaleConflict("Different sales order retry.");
+          return { ...JSON.parse(document), revision: old.revision };
+        }
+        if ((old?.revision ?? 0) !== expected || activeRedemption.get(id)) throw new SaleConflict("The order changed or its advance was redeemed. Reload the order.");
+        if (old && (old.reference.toUpperCase() !== reference.toUpperCase() || old.customer_id !== customerId)) throw new SaleConflict("The saved order number and customer cannot be changed.");
+        const duplicates = db.prepare("SELECT 1 FROM pilot_sales_orders WHERE reference = ? AND id <> ? UNION ALL SELECT 1 FROM invoice_order_advances WHERE lower(reference) = lower(?) AND order_id <> ?");
+        if (duplicates.get(reference, id, reference, id) || (!old && advanceById.get(id))) throw new SaleConflict("That sales order number is already in use.");
+        const master = db.prepare("SELECT data FROM shared_masters WHERE singleton = 1").get();
+        if (!JSON.parse(master?.data ?? "{}").parties?.some((party) => party.type === "Customer" && (party.customerCode || party.id) === customerId)) throw new SaleConflict("Select a current shared customer.");
+        const balance = base + orderMovements.get(id).amount;
+        if (!Number.isSafeInteger(balance) || balance < 0) throw new SaleConflict("Advance cannot be lower than refunds already paid.");
+        const revision = expected + 1;
+        const previous = old ? JSON.parse(old.document) : {};
+        const cashChange = cash - Math.round(Number(previous.paymentBreakup?.cash || 0) * 100);
+        const cardChange = card - Math.round(Number(previous.adjustments?.card || 0) * 100);
+        const postedAt = new Date().toISOString();
+        db.prepare(`INSERT INTO pilot_sales_orders VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, request_id=excluded.request_id, base_paise=excluded.base_paise, document=excluded.document`)
+          .run(id, reference, customerId, revision, requestId, base, document);
+        if (balance > 0) orderAnchor.run(id, reference, customerId, balance, actor);
+        if (!historical) journal.postDocumentJournalInTransaction({ kind: "order-base", id: requestId, reference, label: "Sales Order Advance", postedAt, postedBy: actor,
+          entries: [["Cash in Hand", cashChange], ["Card Clearing", cardChange], ["Customer Advances", -cashChange - cardChange]] });
+        return { ...JSON.parse(document), revision };
+      });
+    },
+    saveOrderMovement({ id, orderId, type, draft, actor }, { historical = false } = {}) {
+      if (typeof id !== "string" || !/^[\w-]{1,64}$/.test(id) || typeof orderId !== "string" || !["advance", "refund"].includes(type) ||
+          !draft || typeof draft !== "object" || Array.isArray(draft)) throw new TypeError("Invalid order advance movement.");
+      const refund = type === "refund";
+      const amount = nonNegativeInteger(Math.round(Number(refund ? draft.refundAmount : draft.advanceAmount) * 100), "advance amount");
+      if (!amount) throw new TypeError("Enter an amount greater than zero.");
+      return transaction(() => {
+        const order = orderRow.get(orderId);
+        if (!order) throw new SaleConflict("Select a saved sales order.");
+        const record = { ...draft, id, orderId, type, orderEntryNo: order.reference,
+          totalAmount: refund ? 0 : amount / 100, advanceAmount: refund ? 0 : amount / 100, refundAmount: refund ? amount / 100 : 0 };
+        const document = JSON.stringify(record);
+        const existing = db.prepare("SELECT document, reversed FROM pilot_order_movements WHERE id = ?").get(id);
+        if (existing) {
+          if (existing.document !== document || existing.reversed) throw new SaleConflict("Different order movement retry.");
+          return record;
+        }
+        const signed = refund ? -amount : amount;
+        const available = order.base_paise + orderMovements.get(orderId).amount + signed;
+        if (activeRedemption.get(orderId) || !Number.isSafeInteger(available) || available < 0) throw new SaleConflict("The order advance was redeemed or the refund exceeds its available balance.");
+        db.prepare("INSERT INTO pilot_order_movements (id, order_id, amount_paise, document) VALUES (?, ?, ?, ?)").run(id, orderId, signed, document);
+        if (available > 0) orderAnchor.run(orderId, order.reference, order.customer_id, available, actor);
+        const account = refund || draft.paymentMode === "Cash" ? "Cash in Hand" : draft.cashBank || "Bank Clearing";
+        if (!historical) journal.postDocumentJournalInTransaction({ kind: "order-movement", id, reference: order.reference,
+          label: refund ? "Order Advance Refund" : "Additional Order Advance", postedAt: new Date().toISOString(), postedBy: actor,
+          entries: [[account, signed], ["Customer Advances", -signed]] });
+        return record;
+      });
+    },
+    importLegacyOrders({ orders, movements, actor, apply = false }) {
+      const preview = Symbol("order import preview");
+      const outcomes = { orders: 0, advances: 0, refunds: 0, skipped: 0, balances: [] };
+      const prior = db.prepare("SELECT payload FROM legacy_order_imports WHERE kind = ? AND source_id = ?");
+      const mark = db.prepare("INSERT INTO legacy_order_imports VALUES (?, ?, ?)");
+      const importOnce = (kind, id, payload, write) => {
+        const previous = prior.get(kind, id);
+        if (previous) {
+          if (previous.payload !== payload) throw new SaleConflict(`Legacy ${kind} ${id} differs from its earlier import.`);
+          outcomes.skipped++;
+          return;
+        }
+        write();
+        mark.run(kind, id, payload);
+        outcomes[kind]++;
+      };
+      try {
+        return transaction(() => {
+          for (const { sourceId, order, requestId, digest } of orders) {
+            importOnce("orders", sourceId, digest, () => this.saveSalesOrder({ order, requestId, actor }, { historical: true }));
+          }
+          for (const { sourceId, digest, ...entry } of movements) {
+            importOnce(`${entry.type}s`, sourceId, digest, () => this.saveOrderMovement({ ...entry, actor }, { historical: true }));
+          }
+          outcomes.balances = orders.map(({ order }) => {
+            const stored = orderRow.get(order.id);
+            const netPaise = stored.base_paise + orderMovements.get(order.id).amount;
+            return { reference: stored.reference, netPaise, availablePaise: activeRedemption.get(order.id) ? 0 : netPaise };
+          });
+          if (!apply) throw preview;
+          return outcomes;
+        });
+      } catch (error) {
+        if (error === preview) return outcomes;
+        throw error;
+      }
+    },
+    reverseOrderMovement({ id, actor }) {
+      return transaction(() => {
+        const row = db.prepare("SELECT * FROM pilot_order_movements WHERE id = ?").get(id);
+        if (!row) throw new SaleConflict("Order movement not found.");
+        if (row.reversed) return;
+        if (activeRedemption.get(row.order_id) || orderRow.get(row.order_id).base_paise + orderMovements.get(row.order_id).amount - row.amount_paise < 0) {
+          throw new SaleConflict("Reverse the dependent refund or invoice first.");
+        }
+        db.prepare("UPDATE pilot_order_movements SET reversed = 1 WHERE id = ?").run(id);
+        journal.reverseDocumentJournalInTransaction("order-movement", id, { reversedBy: actor, reversedAt: new Date().toISOString(), reason: "Order advance entry deleted" });
+      });
+    },
+    listOrderAdvances(customerId) {
+      return availableAdvances.all(customerId).map(({ id, reference }) => ({ id, reference, amountPaise: currentAdvance(id).amountPaise }))
+        .filter(({ amountPaise }) => amountPaise > 0);
+    },
+    recordOrderAdvance({ id, reference, customerId, amountPaise, actor }) {
+      if (typeof id !== "string" || !/^[a-z0-9_-]{1,64}$/i.test(id) || typeof reference !== "string" || !reference.trim() || reference.length > 120 ||
+          typeof customerId !== "string" || !customerId.trim() || customerId.length > 120 ||
+          !Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw new TypeError("Enter a verified order advance.");
+      return transaction(() => {
+        const existing = advanceById.get(id);
+        const candidate = { id, reference: reference.trim(), customerId, amountPaise };
+        if (orderRow.get(id) || db.prepare("SELECT 1 FROM pilot_sales_orders WHERE reference = ?").get(candidate.reference)) {
+          throw new SaleConflict("Use the shared Sales Order screens for this order balance.");
+        }
+        if (existing) {
+          if (Object.keys(candidate).some((key) => candidate[key] !== existing[key])) throw new SaleConflict("This order ID already has a different advance.");
+          return existing;
+        }
+        const master = db.prepare("SELECT data FROM shared_masters WHERE singleton = 1").get();
+        if (!JSON.parse(master?.data ?? "{}").parties?.some((party) => party.type === "Customer" &&
+            (party.customerCode || party.id) === customerId)) throw new SaleConflict("Select a current shared customer.");
+        const duplicate = db.prepare("SELECT 1 FROM invoice_order_advances WHERE lower(reference) = lower(?)").get(candidate.reference);
+        if (duplicate) throw new SaleConflict("This order reference is already registered.");
+        db.prepare("INSERT INTO invoice_order_advances VALUES (?, ?, ?, ?, ?)").run(id, candidate.reference, customerId, amountPaise, actor);
+        return candidate;
+      });
+    },
+    listSales: () => transaction(() => recentSales.all().map(({ sale_id }) => getSale(sale_id))),
+    previewSale(barcodes, exchange = [], originalSaleId = "", returnBarcodes = [], pricingEdits = {}) {
+      return transaction(() => tradePreview(normalizedTags(barcodes, Boolean(returnBarcodes.length)), exchange, originalSaleId, normalizedTags(returnBarcodes, true), pricingEdits));
+    },
+    updateSaleToolbar({ id, actor, admin, notes, paymentMode, repost }) {
+      return transaction(() => {
+        const sale = getSale(id);
+        if (!sale) return null;
+        if ((!admin && sale.postedBy !== actor) || sale.reversal) throw new SaleConflict("Only the posting counter or office can update an active invoice.");
+        const nextNotes = notes ?? sale.notes ?? "";
+        const nextPaymentMode = paymentMode ?? sale.paymentMode ?? "Cash";
+        saveToolbarDetails.run(id, nextNotes, nextPaymentMode,
+          repost ? new Date().toISOString() : sale.repostedAt ?? "");
+        if (repost || nextNotes !== (sale.notes ?? "") || nextPaymentMode !== (sale.paymentMode ?? "Cash")) {
+          utilityAudit(actor, repost ? "Sale reposted" : "Sale details edited", id);
+        }
+        return getSale(id);
+      });
+    },
+    postSale({ id, barcodes, postedBy, quote, payment, customerId = "", discountPaise = 0, notes = "", paymentMode = "Cash",
+      exchange = [], originalSaleId = "", returnBarcodes = [], header, couponPaise = 0, roundOffPaise = 0, pricingEdits = {}, adjustmentsPaise = {}, orderAdvanceId = "" }) {
       const saleId = requiredText(id, "Sale ID");
       const username = requiredText(postedBy, "Staff username");
-      const tags = normalizedTags(barcodes, Boolean(originalSaleId));
+      const tags = normalizedTags(barcodes, Boolean(returnBarcodes.length));
       const returnTags = normalizedTags(returnBarcodes, true);
       const breakup = normalizePayment(payment);
       nonNegativeInteger(discountPaise, "discount");
+      nonNegativeInteger(couponPaise, "coupon");
+      if (!Number.isSafeInteger(roundOffPaise)) throw new TypeError("Invalid round-off.");
+      const adjustmentKeys = ["salesOrder", "addition", "rateDifference", "dmdAmount", "kfcGstAmount", "ledgerBalance"];
+      if (!adjustmentsPaise || typeof adjustmentsPaise !== "object" || Array.isArray(adjustmentsPaise) ||
+          Object.entries(adjustmentsPaise).some(([key, value]) => !adjustmentKeys.includes(key) || !Number.isSafeInteger(value) ||
+            (value < 0 && !["rateDifference", "ledgerBalance"].includes(key)))) throw new TypeError("Invalid invoice adjustment.");
+      if (typeof orderAdvanceId !== "string" || orderAdvanceId.length > 64) throw new TypeError("Invalid order advance ID.");
+      const postingRequest = JSON.stringify({ exchange, originalSaleId, returnBarcodes: [...returnTags].sort(), customerId,
+        ...(Object.keys(pricingEdits).length && { pricingEdits }) });
       if (typeof customerId !== "string" || customerId.length > 120) throw new TypeError("Invalid customer ID.");
 
       return transaction(() => {
+        const advance = orderAdvanceId ? currentAdvance(orderAdvanceId) : null;
+        if (orderAdvanceId && (!advance || advance.amountPaise <= 0 || advance.customerId !== customerId)) throw new SaleConflict("Select an available advance for the invoice customer.");
+        if (!advance && adjustmentsPaise.salesOrder) throw new SaleConflict("Use SalesORD (F5) to link the order advance.");
+        if (advance && adjustmentsPaise.salesOrder && adjustmentsPaise.salesOrder !== advance.amountPaise) throw new SaleConflict("The order advance does not match the saved balance.");
+        const amounts = { ...adjustmentsPaise, salesOrder: advance?.amountPaise ?? 0 };
+        const savedAdjustments = Object.fromEntries(adjustmentKeys.filter((key) => amounts[key]).map((key) => [key, amounts[key]]));
+        const hasAdjustments = Object.keys(savedAdjustments).length > 0;
         const existing = getSale(saleId);
         if (existing) {
           const trade = JSON.parse(findTrade.get(saleId)?.snapshot ?? "null");
           if (existing.reversal) throw new SaleConflict("This sale has already been reversed.");
           if (!existing.lines || existing.postedBy !== username || (quote && quote !== (trade?.quote ?? quoteHash(existing.lines))) ||
-              JSON.stringify({ exchange, originalSaleId, returnBarcodes: [...returnTags].sort(), customerId }) !==
+              postingRequest !==
                 (trade?.request ?? JSON.stringify({ exchange: [], originalSaleId: "", returnBarcodes: [], customerId })) ||
               JSON.stringify(existing.payment?.breakup ?? normalizePayment()) !== JSON.stringify(breakup) ||
-              existing.discountPaise !== discountPaise || (!originalSaleId && (existing.customer?.id ?? "") !== customerId) ||
+              existing.discountPaise !== discountPaise || (existing.couponPaise ?? 0) !== couponPaise ||
+              (existing.roundOffPaise ?? 0) !== roundOffPaise || JSON.stringify(existing.header) !== JSON.stringify(header) ||
+              JSON.stringify(existing.adjustmentsPaise ?? {}) !== JSON.stringify(savedAdjustments) ||
+              (existing.orderAdvance?.id ?? "") !== orderAdvanceId ||
+              (!returnTags.size && (existing.customer?.id ?? "") !== customerId) ||
               existing.barcodes.length !== tags.size || existing.barcodes.some((barcode) => !tags.has(barcode))) {
             throw new SaleConflict("Sale ID already belongs to a different posting.");
           }
           return existing;
         }
-        const snapshot = tradePreview(tags, exchange, originalSaleId, returnTags);
+        if (advance && activeRedemption.get(advance.id)) throw new SaleConflict("This order advance has already been redeemed.");
+        const snapshot = tradePreview(tags, exchange, originalSaleId, returnTags, pricingEdits);
         if (quote && quote !== snapshot.quote) throw new SaleConflict("Invoice details changed. Preview the sale again.");
         const { lines, exchangeLines, returnLines } = snapshot;
         const grossSalePaise = lines.reduce((sum, line) => sum + Math.round(line.amount * 100), 0);
-        if (discountPaise > grossSalePaise) throw new TypeError("Discount exceeds the sales total.");
-        let customer = originalSaleId ? getSale(originalSaleId).customer : null;
-        if (originalSaleId && customerId && customerId !== customer?.id) throw new SaleConflict("Use the customer from the original invoice.");
-        if (!originalSaleId && customerId) {
+        if (discountPaise + couponPaise > grossSalePaise) throw new TypeError("Discount and coupon exceed the sales total.");
+        const returnSource = snapshot.originalSaleId;
+        let customer = returnSource ? getSale(returnSource).customer : null;
+        if (returnSource && customerId && customerId !== customer?.id) throw new SaleConflict("Use the customer from the original invoice.");
+        if (!returnSource && customerId) {
           const master = db.prepare("SELECT data FROM shared_masters WHERE singleton = 1").get();
           const record = JSON.parse(master?.data ?? "{}").parties?.find((party) =>
             party.type === "Customer" && (party.customerCode || party.id) === customerId);
@@ -889,13 +1363,18 @@ export function openSalesStore(path) {
         }
         // Reuse the existing flat-discount and payment formula in integer paise.
         const financials = billFinancials({ sections: { sales: [{ amount: snapshot.totalPaise }], exchange: [], return: [] },
-          totals: { flatDiscount: discountPaise }, paymentBreakup: breakup });
+          adjustments: { coupon: couponPaise, salesOrder: savedAdjustments.salesOrder },
+          totals: { ...savedAdjustments, flatDiscount: discountPaise, billAmountRoundOff: roundOffPaise }, paymentBreakup: breakup });
         const totalPaise = financials.invoiceTotal;
-        if (!Number.isSafeInteger(totalPaise)) throw new TypeError("Invoice total exceeds the supported range.");
-        insertSale.run(saleId, Math.max(totalPaise, 0), new Date().toISOString());
+        if (advance && (!lines.length || totalPaise < 0)) throw new SaleConflict("The advance exceeds the eligible invoice total.");
+        if (!Number.isSafeInteger(totalPaise) || !Number.isSafeInteger(financials.balance)) throw new TypeError("Invoice total exceeds the supported range.");
+        const postedAt = new Date().toISOString();
+        insertSale.run(saleId, Math.max(totalPaise, 0), postedAt);
+        if (advance) db.prepare("INSERT INTO invoice_order_redemptions VALUES (?, ?)").run(saleId, advance.id);
         insertPoster.run(saleId, username);
         insertInvoice.run(saleId, JSON.stringify(lines));
         insertTerms.run(saleId, discountPaise, JSON.stringify(customer));
+        if (notes || paymentMode !== "Cash") saveToolbarDetails.run(saleId, notes, paymentMode, "");
         insertPayment.run(saleId, JSON.stringify({
           breakup,
           receivedPaise: financials.cashReceived,
@@ -914,14 +1393,41 @@ export function openSalesStore(path) {
           for (const [index, line] of exchangeLines.entries()) line.barcode = `EX-${saleId}-${index + 1}`.toUpperCase();
         }
         for (const barcode of returnTags) {
-          claimReturn.run(originalSaleId, barcode, saleId);
-          releaseReturnedTag.run(barcode, originalSaleId);
+          claimReturn.run(returnSource, barcode, saleId);
+          releaseReturnedTag.run(barcode, returnSource);
         }
-        if (exchangeLines.length || returnLines.length) insertTrade.run(saleId, JSON.stringify({
-          totalPaise, exchangeLines, returnLines, originalSaleId, quote: snapshot.quote,
-          request: JSON.stringify({ exchange, originalSaleId, returnBarcodes: [...returnTags].sort(), customerId })
+        if (exchangeLines.length || returnLines.length || header || couponPaise || roundOffPaise || hasAdjustments || Object.keys(pricingEdits).length) insertTrade.run(saleId, JSON.stringify({
+          totalPaise, exchangeLines, returnLines, originalSaleId: returnSource, quote: snapshot.quote, header,
+          couponPaise, roundOffPaise, ...(hasAdjustments && { adjustmentsPaise: savedAdjustments }), request: postingRequest
         }));
+        journal.postDocumentJournalInTransaction({ kind: "sale", id: saleId, reference: saleId, postedBy: username, postedAt,
+          label: lines.length ? "Sales Invoice" : "Sales Return",
+          entries: saleLedgerEntries({ lines, returnLines, exchangeLines, customer, discountPaise: discountPaise + couponPaise,
+            roundOffPaise, totalPaise, adjustmentsPaise: savedAdjustments, breakup }) });
         return getSale(saleId);
+      });
+    },
+    replaceSale(id, request, { actor, admin }) {
+      return transaction(() => {
+        const original = getSale(id);
+        if (!original?.lines?.length) return null;
+        if ((!admin && original.postedBy !== actor) || id === request.id) throw new SaleConflict("This invoice cannot be edited by this counter.");
+        const reason = `Replaced by invoice revision ${request.id}`;
+        const previousReplacement = getSale(request.id);
+        if (original.reversal) {
+          if (original.supersededBy !== request.id || original.reversal.reversedBy !== actor || !previousReplacement) {
+            throw new SaleConflict("This invoice has changed. Reopen the current invoice before editing.");
+          }
+        } else {
+          if (previousReplacement) throw new SaleConflict("The revision ID already belongs to another invoice.");
+          this.reverseSale({ id, reversedBy: actor, reason });
+        }
+        const replacement = this.postSale({ ...request, postedBy: actor });
+        if (!original.reversal) {
+          insertReplacement.run(id, replacement.id);
+          utilityAudit(actor, "Sales invoice revised", replacement.id);
+        }
+        return replacement;
       });
     },
     reverseSale({ id, reversedBy, reason }) {
@@ -930,6 +1436,7 @@ export function openSalesStore(path) {
       const explanation = requiredText(reason, "Reversal reason");
       return transaction(() => {
         const sale = getSale(saleId);
+        if (journal.hasActiveAllocation(saleId, true)) throw new SaleConflict("Reverse the bill-wise collection before reversing this sale.");
         if (!sale?.lines) return null;
         if (sale.reversal) {
           if (sale.reversal.reversedBy !== username || sale.reversal.reason !== explanation) {
@@ -938,13 +1445,15 @@ export function openSalesStore(path) {
           return sale;
         }
         if (sale.returnedBarcodes?.length) throw new SaleConflict("Reverse linked customer returns before reversing this invoice.");
-        if (sale.exchangeLines?.length) throw new SaleConflict("Reverse exchange stock through an audited exchange reversal.");
+        if (sale.exchangeLines?.length) reverseIntakeStock(getStockIntake(`EX-${saleId}`), explanation, username);
         for (const line of sale.returnLines ?? []) {
           if (!findTag.get(line.barcode)?.available || findLocation.get(line.barcode)) throw new SaleConflict(`Barcode ${line.barcode} has a later stock movement.`);
           insertSaleTag.run(sale.originalSaleId, line.barcode);
         }
         if (sale.returnLines?.length) releaseReturnClaims.run(saleId);
-        insertReversal.run(saleId, username, explanation, new Date().toISOString());
+        const reversedAt = new Date().toISOString();
+        insertReversal.run(saleId, username, explanation, reversedAt);
+        journal.reverseDocumentJournalInTransaction("sale", saleId, { reason: explanation, reversedBy: username, reversedAt });
         archiveTags.run(saleId);
         releaseTags.run(saleId);
         return getSale(saleId);

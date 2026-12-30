@@ -51,7 +51,7 @@ export function installDiamondStock(db, transaction, Conflict, hasGoldTag, journ
     ) STRICT;
   `);
   const find = db.prepare("SELECT request, snapshot, reversal FROM pilot_diamond_documents WHERE id = ?");
-  const list = db.prepare("SELECT id FROM pilot_diamond_documents WHERE kind = ? ORDER BY sequence DESC LIMIT 100");
+  const list = db.prepare("SELECT id FROM pilot_diamond_documents WHERE kind = ? ORDER BY sequence DESC LIMIT ?");
   const put = db.prepare("INSERT INTO pilot_diamond_documents(id,kind,request,snapshot) VALUES (?,?,?,?)");
   const markReversal = db.prepare("UPDATE pilot_diamond_documents SET reversal = ? WHERE id = ?");
   const tag = db.prepare("SELECT * FROM pilot_diamond_tags WHERE barcode = ?");
@@ -430,7 +430,7 @@ export function installDiamondStock(db, transaction, Conflict, hasGoldTag, journ
   return {
     get, post, reverse, postTransfer: (input) => postMovement(transferKind, input),
     has: (barcode) => Boolean(tag.get(barcode)),
-    list: (kind) => list.all(kind).map(({ id }) => get(id, kind)),
+    list: (kind, limit = 100) => list.all(kind, limit).map(({ id }) => get(id, kind)),
     stock: () => tags.all().map((row) => {
       const { barcode, name, itemId, goldType, balance } = JSON.parse(row.snapshot);
       const receipt = get(row.receipt_id);

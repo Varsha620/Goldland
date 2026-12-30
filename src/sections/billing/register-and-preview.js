@@ -1,13 +1,13 @@
 function billRow(bill) {
   const financials = billFinancials(bill);
   return [
-    bill.entryNo,
-    bill.billNo,
-    bill.date,
-    bill.staffId || "-",
-    bill.staffName || "-",
-    bill.customerId,
-    bill.customer,
+    escapeHtml(bill.entryNo),
+    escapeHtml(bill.billNo),
+    escapeHtml(bill.date),
+    escapeHtml(bill.staffId || "-"),
+    escapeHtml(bill.staffName || "-"),
+    escapeHtml(bill.customerId),
+    escapeHtml(bill.customer),
     money(financials.salesTotal),
     money(financials.exchangeTotal),
     money(financials.returnTotal),
@@ -50,12 +50,29 @@ function invoicePreview(bill) {
     { table, grams, money, documentStatus: bill.reversal ? "Reversed" : "" });
   }
   if (sharedWorkspace && bill?.saved) {
+    if (bill.type === "Purchase Invoice" && bill.sharedPurchaseFinancials) {
+      const totals = bill.sharedPurchaseFinancials;
+      const view = Object.fromEntries(["date", "time", "customer", "staffName", "phone", "address", "paymentMode"]
+        .map((key) => [key, escapeHtml(bill[key] ?? "")]));
+      return renderInvoiceCopy({ ...bill, ...view, id: escapeHtml(bill.entryNo || bill.id),
+        lines: bill.sections.exchange.map((line) => ({ ...line, itemName: escapeHtml(line.itemName) })),
+        discount: totals.discount, taxAmount: totals.gstVat, amount: totals.invoiceTotal,
+        paid: totals.payment, balance: totals.accountBalance }, { table, grams, money });
+    }
     if (bill.type === "Purchase Return") {
       const lines = bill.sections.exchange.map((line) => ({ ...line, itemName: escapeHtml(line.itemName) }));
       return renderInvoiceCopy({ ...bill, customer: escapeHtml(bill.customer), address: escapeHtml(bill.address),
         date: escapeHtml(bill.date), lines }, { table, grams, money });
     }
-    return renderInvoiceCopy({ ...bill, lines: bill.sections.sales }, { table, grams, money });
+    const lines = [
+      ...bill.sections.sales,
+      ...bill.sections.exchange.map((line) => ({ ...line, itemName: `Exchange · ${line.itemName}`, amount: -line.amount })),
+      ...bill.sections.return.map((line) => ({ ...line, itemName: `Return · ${line.itemName}`, amount: -line.amount }))
+    ].map((line) => ({ ...line, itemName: escapeHtml(line.itemName) }));
+    const view = Object.fromEntries(["id", "date", "time", "customer", "staffName", "staffId", "phone", "address", "rateSnapshot", "paymentMode"]
+      .map((key) => [key, escapeHtml(bill[key] ?? "")]));
+    return renderInvoiceCopy({ ...bill, ...view, id: escapeHtml(bill.billNo || bill.id), lines,
+      discount: billFinancials(bill).discountTotal }, { table, grams, money });
   }
   return renderInvoiceCopy(bill, { table, grams, money });
 }
@@ -170,6 +187,7 @@ function openMenuTarget(target) {
   }
   if (kind === "report") {
     selectReport(value);
+    if (sharedWorkspace) return renderScreen();
   }
   render();
 }
@@ -214,7 +232,7 @@ function openReportBillDetail(row) {
     toast(`Opened Discount Voucher ${coupon.couponNo || coupon.id}.`);
     return;
   }
-  const collection = state[storage] || state.bills || [];
+  const collection = reportRecords(storage);
   const bill = collection.find((item) => {
     return (billId && item.id === billId)
       || (entryNo && item.entryNo === entryNo)
@@ -225,6 +243,7 @@ function openReportBillDetail(row) {
     toast("Detailed bill not found for this report row.");
     return;
   }
+  if (sharedWorkspace && active === "Reports") return openSharedReportRecord(bill, target, storage, view);
   if (target === "stock-adjustment") {
     active = "Stock";
     expandedNavGroups.add("Stock");

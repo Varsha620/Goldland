@@ -28,7 +28,12 @@ function openCardTransactionsModal(source) {
   const scope = source?.dataset?.cardScope || "sales";
   const bill = scope === "order" ? salesOrderBill() : state.bills[0] || {};
   const breakup = normalizePaymentBreakup(bill.paymentBreakup);
-  const cardMasters = state.miscellaneous?.cards?.length ? state.miscellaneous.cards : normalizeMiscellaneous(seed.miscellaneous).cards;
+  const cardMasters = sharedWorkspace ? [
+    { name: state.miscellaneous?.cards?.[0]?.name || "UPI" },
+    { name: state.miscellaneous?.cards?.[1]?.name || "Debit Card" },
+    { name: state.miscellaneous?.cards?.[2]?.name || "Credit Card" },
+    { name: state.miscellaneous?.cards?.[3]?.name || "Other" }
+  ] : state.miscellaneous?.cards?.length ? state.miscellaneous.cards : normalizeMiscellaneous(seed.miscellaneous).cards;
   const rows = cardMasters.map((card, index) => [
     String(index + 1),
     card.name,

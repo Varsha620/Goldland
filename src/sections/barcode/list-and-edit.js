@@ -3,6 +3,15 @@ function barcodeListNormalize(row={},record={}) {
  return {...row,entryNo:record.entryNo??row.entryNo??0,sourceEntryId:record.id||row.barcodeEntryId||row.sourceEntryId||'',iid:row.itemId||row.iid||'',name:row.itemName||row.name||row.item||'',category:row.category||row.itemCategory||'',type:row.goldType||row.type||row.purity||'',nos:Number(row.qty??row.nos??0),gross:Number(row.gross||0),stone:Number(row.stone||0),net:Number(row.net??row.netWeight??(Number(row.gross||0)-Number(row.stone||0))),bisUid:row.bisUid||row.bisUID||'',stnChr:Number(row.stoneCharge??row.stnChr??0),vaPerc:Number(row.va??row.vaPerc??0),mcPerGrm:Number(row.mcGram??row.mcPerGrm??0),mc:Number(row.mc??row.makingCharge??0),otherCharge:Number(row.other??row.otherCharge??0),totalMC:Number(row.totalMC??(Number(row.mc||0)+Number(row.other??row.otherCharge??0))),smithName:row.smith||row.smithName||'',pmcPerGrm:Number(row.pmcGram??row.pmcPerGrm??row.pmc??0),purchaseMC:Number(row.purchaseMC??row.pmc??0),dmdCarat:Number(row.dmdCarat??row.dmdWeight??row.dmdWgt??0),dmdPcs:Number(row.dmdPcs??row.pcs??0),dmdSRate:Number(row.dmdSRate??row.saleRate??row.sellingRate??0),dmdPuRate:Number(row.dmdPuRate??row.purchaseRate??0),dmdSaleAmt:Number(row.dmdSaleAmt??row.dmdSaleamt??0)};
 }
 function barcodeListData() {
+ if (sharedWorkspace) {
+  const masters = new Map(state.itemMasters.map((item) => [item.itemId, item]));
+  return sharedStock.map((tag) => {
+   const master = masters.get(tag.itemId);
+   return barcodeListNormalize({ ...tag, ...tag.barcodeDetails, sourceEntryId: "", barcodeEntryId: "",
+    category: master?.product || (tag.carats !== undefined ? "Diamond" : ""), purity: tag.purity || master?.typeWastage,
+    bisUid: tag.huid || tag.bisUid, dmdCarat: tag.carats, dmdPcs: tag.pieces });
+  });
+ }
  const map=new Map();
  const add=(row,record)=>{if(!row.barcode)return;const normalized=barcodeListNormalize(row,record);map.set(String(row.barcode).toUpperCase(),{...map.get(String(row.barcode).toUpperCase()),...normalized});};
  BARCODE_WISE_CLOSING_STOCK.forEach(row=>add(row));
@@ -11,14 +20,16 @@ function barcodeListData() {
  return [...map.values()].map(row=>{const stock=(state.stock||[]).find(item=>item.barcode===row.barcode);return {...row,...(state.barcodeOverrides||{})[row.barcode],...(stock?{nos:Number(stock.qty??stock.nos??0),gross:Number(stock.gross||0),stone:Number(stock.stone||0),net:Number(stock.net??stock.closing??0)}:{})};});
 }
 function barcodeListItems() {
- const map=new Map(ITEM_WISE_CLOSING_STOCK.map(row=>[row.itemId,{itemId:row.itemId,name:row.name,category:row.itemType,type:row.itemType==='Gold'?'22ct':row.itemType}]));
+ const map=new Map((sharedWorkspace ? [] : ITEM_WISE_CLOSING_STOCK).map(row=>[row.itemId,{itemId:row.itemId,name:row.name,category:row.itemType,type:row.itemType==='Gold'?'22ct':row.itemType}]));
  state.itemMasters.forEach(row=>map.set(row.itemId,{itemId:row.itemId,name:row.itemName,category:row.product||'',type:row.typeWastage||''}));
  barcodeListData().forEach(row=>{if(row.iid&&!map.has(row.iid))map.set(row.iid,{itemId:row.iid,name:row.name,category:row.category||'',type:row.type||''});});
  return [...map.values()].filter(row=>!barcodeListCategory||row.category.toLowerCase()===barcodeListCategory.toLowerCase()).sort((a,b)=>a.name.localeCompare(b.name));
 }
 function barcodeListRows() {
  const query=String(barcodeListFilter.value||'').trim().toLowerCase(),items=barcodeListItems();
- return barcodeListData().filter(row=>(barcodeListViewAll||row.iid===selectedBarcodeListItem)&&(!barcodeListCategory||items.some(item=>item.itemId===row.iid))&&(!query||[row.iid,row.name,row.barcode].some(value=>String(value).toLowerCase().includes(query))));
+ return barcodeListData().filter(row=>(barcodeListViewAll||row.iid===selectedBarcodeListItem||
+  (sharedWorkspace&&query===String(row.barcode).toLowerCase()))&&(!barcodeListCategory||items.some(item=>item.itemId===row.iid))&&
+  (!query||[row.iid,row.name,row.barcode].some(value=>String(value).toLowerCase().includes(query))));
 }
 function barcodeListCell(row,key) {
  if(['entryNo','iid','name','barcode','bisUid','description','smithName'].includes(key))return escapeHtml(String(row[key]??''));
@@ -42,7 +53,13 @@ document.addEventListener('change',event=>{
  const el=event.target;
  if(el.dataset.blFilter==='category'){barcodeListCategory=el.value;selectedBarcodeListItem=barcodeListItems()[0]?.itemId||'';render();}
  if(el.hasAttribute('data-bl-all')){barcodeListViewAll=el.checked;render();}
- if(el.hasAttribute('data-bl-refresh')){barcodeListRefresh=el.checked;if(el.checked)Object.assign(state,loadState());barcodeListSelected=[];render();}
+ if(el.hasAttribute('data-bl-refresh')){
+  barcodeListRefresh=el.checked;
+  barcodeListSelected=[];
+  if (el.checked && sharedWorkspace) { void refreshSharedWorkspace("Barcode"); return; }
+  if(el.checked)Object.assign(state,loadState());
+  render();
+ }
  if(el.dataset.blPick){barcodeListSelected=el.checked?[...new Set([...barcodeListSelected,el.dataset.blPick])]:barcodeListSelected.filter(code=>code!==el.dataset.blPick);const counter=document.querySelector('.bl-options>span');if(counter)counter.textContent=`${barcodeListRows().length} records · ${barcodeListSelected.length} selected`;}
 });
 document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.dataset.blFilter==='query'){event.preventDefault();document.querySelector('[data-bl-action="show"]')?.click();}const row=event.target.closest('[data-bl-item]');if(row&&event.key==='Enter'){event.preventDefault();row.click();}});

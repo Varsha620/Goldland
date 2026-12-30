@@ -25,7 +25,7 @@ export function installGoldDeposits(db, transaction, Conflict, barcodeExists) {
     CREATE INDEX IF NOT EXISTS pilot_gold_deposit_history ON pilot_gold_deposit_events(barcode, sequence);
   `);
   const document = db.prepare("SELECT * FROM pilot_gold_deposit_documents WHERE id = ?");
-  const byKind = db.prepare("SELECT id FROM pilot_gold_deposit_documents WHERE kind = ? ORDER BY rowid DESC LIMIT 100");
+  const byKind = db.prepare("SELECT id FROM pilot_gold_deposit_documents WHERE kind = ? ORDER BY rowid DESC LIMIT ?");
   const byNumber = db.prepare("SELECT id FROM pilot_gold_deposit_documents WHERE kind = ? AND entry_no = ?");
   const lastNumber = db.prepare("SELECT MAX(CAST(substr(entry_no, 3) AS INTEGER)) AS n FROM pilot_gold_deposit_documents WHERE kind = ? AND entry_no GLOB ?");
   const put = db.prepare("INSERT INTO pilot_gold_deposit_documents (id, kind, entry_no, request, snapshot) VALUES (?, ?, ?, ?, ?)");
@@ -149,7 +149,7 @@ export function installGoldDeposits(db, transaction, Conflict, barcodeExists) {
   }
   return {
     get, post, reverse, autoNumber,
-    list: (kind) => byKind.all(kind).map(({ id }) => get(kind, id)),
+    list: (kind, limit = 100) => byKind.all(kind, limit).map(({ id }) => get(kind, id)),
     has: (barcode) => Boolean(bucket.get(barcode)),
     history: (barcode) => events.all(barcode).map((row) => ({
       id: row.document_id, kind: row.event, at: row.at, by: row.staff,

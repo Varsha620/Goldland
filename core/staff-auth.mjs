@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import { installSharedAudit } from "./shared-utilities.mjs";
 
 const deriveKey = promisify(scrypt);
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
@@ -52,6 +53,7 @@ export function openStaffAuth(path) {
   `);
   const dummySalt = randomBytes(16);
   const dummyHash = randomBytes(64);
+  const audit = installSharedAudit(db);
 
   return {
     async createAccount({ username, password, role }) {
@@ -76,6 +78,7 @@ export function openStaffAuth(path) {
       const now = Date.now();
       deleteExpired.run(now);
       createSession.run(tokenDigest(token), name, now + sessionLifetimeMs);
+      audit(name, "Staff signed in");
       return token;
     },
     getStaff(token) {
@@ -84,7 +87,12 @@ export function openStaffAuth(path) {
       return staff ? { ...staff } : null;
     },
     signOut(token) {
-      if (typeof token === "string" && /^[\w-]{43}$/.test(token)) deleteSession.run(tokenDigest(token));
+      if (typeof token === "string" && /^[\w-]{43}$/.test(token)) {
+        const digest = tokenDigest(token);
+        const staff = sessionByDigest.get(digest, Date.now());
+        deleteSession.run(digest);
+        if (staff) audit(staff.username, "Staff signed out");
+      }
     },
     close() {
       db.close();

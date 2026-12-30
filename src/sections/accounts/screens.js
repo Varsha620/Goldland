@@ -218,7 +218,8 @@ function bankCostCenters() {
 }
 
 function bankStaffOptions() {
-  return [...new Set([...(state?.staffs || seed.staffs || []).map((staff) => staff.name).filter(Boolean), "ABDUL SALAM AP"])];
+  return [...new Set([...(state?.staffs || seed.staffs || []).map((staff) => staff.name),
+    sharedWorkspace ? sharedStaff?.username : "ABDUL SALAM AP"].filter(Boolean))];
 }
 
 function bankAccountOptions() {
@@ -317,15 +318,10 @@ function normalizeBankTransaction(record = {}, type = "deposit") {
   return clean;
 }
 
-function bankTransactionFinancials(record) {
-  return {
-    totalAmount: sumBy(record.lines || [], "amount")
-  };
-}
 
 function bankTransactionDraft(type) {
   if (!bankTransactionDrafts[type]) {
-    bankTransactionDrafts[type] = normalizeBankTransaction(state[bankTransactionStorageKey(type)]?.[0] || defaultBankTransaction(type), type);
+    bankTransactionDrafts[type] = normalizeBankTransaction((sharedWorkspace ? null : state[bankTransactionStorageKey(type)]?.[0]) || defaultBankTransaction(type), type);
   }
   return bankTransactionDrafts[type];
 }
@@ -381,7 +377,7 @@ function bankTransactionHeader(type, record) {
 }
 
 function bankField(type, field, value = "", inputType = "text") {
-  return `<input data-bank-type="${type}" data-bank-field="${field}" type="${inputType}" value="${value ?? ""}" />`;
+  return `<input data-bank-type="${type}" data-bank-field="${field}" type="${inputType}" value="${escapeHtml(value ?? "")}" />`;
 }
 
 function bankSelect(type, field, label, options, selected) {
@@ -390,7 +386,7 @@ function bankSelect(type, field, label, options, selected) {
 
 function bankSelectOnly(type, field, options, selected) {
   const unique = [...new Set((options || []).filter(Boolean))];
-  return `<select data-bank-type="${type}" data-bank-field="${field}">${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select data-bank-type="${type}" data-bank-field="${field}">${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function bankTransactionEntryRow(type, record) {
@@ -398,7 +394,7 @@ function bankTransactionEntryRow(type, record) {
   const heads = bankAccountHeadOptions();
   const listId = `bank-head-options-${type}`;
   return `
-    <datalist id="${listId}">${heads.map((account) => `<option value="${account.name}" data-id="${account.id}"></option>`).join("")}</datalist>
+    <datalist id="${listId}">${heads.map((account) => `<option value="${escapeHtml(account.name)}" data-id="${escapeHtml(account.id)}"></option>`).join("")}</datalist>
     <div class="bank-transaction-entry-wrap">
       <table class="bank-transaction-entry-grid">
         <colgroup>
@@ -407,11 +403,11 @@ function bankTransactionEntryRow(type, record) {
         <thead><tr><th>Head ID</th><th>Account Head</th><th>Amount</th><th>Remarks</th><th>Voucher No</th><th>Voucher Date</th><th></th></tr></thead>
         <tbody>
           <tr>
-            <td><input data-bank-type="${type}" data-bank-entry-field="headId" value="${entry.headId}" /></td>
-            <td><input list="${listId}" data-bank-type="${type}" data-bank-entry-field="accountHead" value="${entry.accountHead}" /></td>
+            <td><input data-bank-type="${type}" data-bank-entry-field="headId" value="${escapeHtml(entry.headId)}" /></td>
+            <td><input list="${listId}" data-bank-type="${type}" data-bank-entry-field="accountHead" value="${escapeHtml(entry.accountHead)}" /></td>
             <td><input class="numeric" data-bank-type="${type}" data-bank-entry-field="amount" type="number" value="${moneyValue(entry.amount)}" /></td>
-            <td><input data-bank-type="${type}" data-bank-entry-field="remarks" value="${entry.remarks}" /></td>
-            <td><input data-bank-type="${type}" data-bank-entry-field="voucherNo" value="${entry.voucherNo}" /></td>
+            <td><input data-bank-type="${type}" data-bank-entry-field="remarks" value="${escapeHtml(entry.remarks)}" /></td>
+            <td><input data-bank-type="${type}" data-bank-entry-field="voucherNo" value="${escapeHtml(entry.voucherNo)}" /></td>
             <td><input data-bank-type="${type}" data-bank-entry-field="voucherDate" type="date" value="${toDateInputValue(entry.voucherDate)}" /></td>
             <td><button class="compact-action" data-action="add-bank-transaction-line-${type}">Add</button></td>
           </tr>
@@ -435,11 +431,11 @@ function bankTransactionTable(type, record) {
             <tr>
               <td>${index + 1}</td>
               <td><button class="line-delete" data-action="delete-bank-transaction-line-${type}" data-index="${index}" title="Remove row">x</button></td>
-              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="headId" value="${line.headId}" /></td>
-              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="accountHead" value="${line.accountHead}" /></td>
+              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="headId" value="${escapeHtml(line.headId)}" /></td>
+              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="accountHead" value="${escapeHtml(line.accountHead)}" /></td>
               <td><input class="numeric" data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="amount" type="number" value="${moneyValue(line.amount)}" /></td>
-              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="remarks" value="${line.remarks}" /></td>
-              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="voucherNo" value="${line.voucherNo}" /></td>
+              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="remarks" value="${escapeHtml(line.remarks)}" /></td>
+              <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="voucherNo" value="${escapeHtml(line.voucherNo)}" /></td>
               <td><input data-bank-type="${type}" data-bank-line="${index}" data-bank-line-field="voucherDate" type="date" value="${toDateInputValue(line.voucherDate)}" /></td>
             </tr>
           `).join("")}
@@ -461,7 +457,7 @@ function bankTransactionFooter(type, record) {
         <label><input type="checkbox" data-bank-type="${type}" data-bank-field="noPrint" ${record.noPrint ? "checked" : ""} /> <strong>No Print</strong></label>
         <label><input type="checkbox" data-bank-type="${type}" data-bank-field="rateFixed" ${record.rateFixed ? "checked" : ""} /> Rate Fixed</label>
       </div>
-      <label class="bank-transaction-narration"><span>Narration</span><textarea data-bank-type="${type}" data-bank-field="narration">${record.narration || ""}</textarea></label>
+      <label class="bank-transaction-narration"><span>Narration</span><textarea data-bank-type="${type}" data-bank-field="narration">${escapeHtml(record.narration || "")}</textarea></label>
     </div>
   `;
 }
@@ -592,7 +588,7 @@ function normalizePdcReceiptLine(line = {}) {
     billAmount,
     paid,
     received,
-    balance: billAmount - paid - received,
+    balance: pdcAllocationBalance(billAmount, paid, received),
     remark: line.remark || "",
     cvRid: line.cvRid || ""
   };
@@ -671,32 +667,6 @@ function normalizePdcRecord(record = {}, type = "submission") {
   return clean;
 }
 
-function pdcFinancials(record = {}, type = record.type || "submission") {
-  if (type === "submission") return { totalAmount: sumBy(record.lines || [], "amount") };
-  if (["issue", "pdcRequest"].includes(type)) {
-    return {
-      totalAmount: sumBy(record.lines || [], "received"),
-      chequeAmount: Number(record.chequeAmount || 0),
-      balanceAmount: Number(record.chequeAmount || 0) - sumBy(record.lines || [], "received")
-    };
-  }
-  if (type === "receipt") {
-    return {
-      totalAmount: sumBy(record.lines || [], "received"),
-      chequeAmount: Number(record.chequeAmount || 0),
-      balanceAmount: Number(record.chequeAmount || 0) - sumBy(record.lines || [], "received")
-    };
-  }
-  if (type === "bounce") {
-    return {
-      totalAmount: sumBy(record.lines || [], "amount"),
-      totalServiceChargeBank: sumBy(record.lines || [], "serviceChargeBank"),
-      totalServiceChargeParty: sumBy(record.lines || [], "serviceChargeParty")
-    };
-  }
-  return { totalAmount: Number(record.chequeAmount || 0) };
-}
-
 function pdcDraft(type) {
   if (!pdcDrafts[type]) {
     pdcDrafts[type] = normalizePdcRecord(state[pdcStorageKey(type)]?.[0] || defaultPdcRecord(type), type);
@@ -705,7 +675,8 @@ function pdcDraft(type) {
 }
 
 function pdcBounceOptions() {
-  const rows = (state.pdcChequeBounces || []).flatMap((record) => (record.lines || []).map((line) => ({
+  const rows = (state.pdcChequeBounces || []).filter((record) => !sharedWorkspace || !record.reversal).flatMap((record) => (record.lines || [])
+    .filter((line) => !sharedWorkspace || line.type !== "Normal").map((line) => ({
     id: `${record.id}:${line.id}`,
     record,
     line: normalizePdcBounceLine(line)
@@ -742,13 +713,14 @@ function pdcTransactionsScreen() {
 }
 
 function pdcToolbar(type) {
+  const search = sharedWorkspace ? toolbarButton("Search", `search-pdc-${type}`) : '<button class="toolbar-button muted" disabled>Search</button>';
   if (type === "request") {
     return `
       <div class="entry-actions body-toolbar bank-transaction-toolbar">
         ${toolbarButton("New", `new-pdc-${type}`)}
         ${toolbarButton("Save F9", `save-pdc-${type}`)}
         ${toolbarButton("Refresh", `refresh-pdc-${type}`)}
-        <button class="toolbar-button muted" disabled>Search</button>
+        ${search}
         ${toolbarButton("Close", "close-account-action")}
         <span class="toolbar-spacer"></span>
         <label class="rate-inline"><span>Gold Rate</span><input value="${activeGoldRate()}" readonly /></label>
@@ -763,7 +735,7 @@ function pdcToolbar(type) {
       ${type !== "submission" ? toolbarButton("Print", `print-pdc-${type}`) : ""}
       ${type !== "submission" ? toolbarButton("Delete", `delete-pdc-${type}`) : ""}
       ${toolbarButton("Close", "close-account-action")}
-      ${type === "receipt" ? toolbarButton("Search", "search-pdc-receipt") : `<button class="toolbar-button muted" disabled>Search</button>`}
+      ${type === "receipt" ? toolbarButton("Search", "search-pdc-receipt") : search}
       <span class="toolbar-spacer"></span>
       ${type === "submission" ? "" : `<label class="rate-inline"><span>Gold Rate</span><input value="${activeGoldRate()}" readonly /></label>`}
     </div>
@@ -784,7 +756,7 @@ function pdcLineField(type, index, field, value = "", inputType = "text") {
 
 function pdcSelectOnly(type, field, options, selected, entry = false) {
   const attr = entry ? "data-pdc-entry-field" : "data-pdc-field";
-  return `<select data-pdc-type="${type}" ${attr}="${field}">${[...new Set(options.filter(Boolean))].map((option) => `<option ${option === selected ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select data-pdc-type="${type}" ${attr}="${field}">${[...new Set(options.filter(Boolean))].map((option) => `<option ${option === selected ? "selected" : ""}>${pdcAttr(option)}</option>`).join("")}</select>`;
 }
 
 function pdcSelect(type, field, label, options, selected) {
@@ -870,10 +842,10 @@ function pdcReceiptRegister() {
   const rows = (state.pdcReceipts || []).slice(0, 8).map((record) => {
     const clean = normalizePdcRecord(record, "receipt");
     return `<tr>
-      <td>${clean.entryNo || "-"}</td>
+      <td>${pdcAttr(clean.entryNo || "-")}</td>
       <td>${formatDisplayDate(clean.date)}</td>
-      <td>${clean.partyName || "-"}</td>
-      <td>${clean.chequeNo || "-"}</td>
+      <td>${pdcAttr(clean.partyName || "-")}</td>
+      <td>${pdcAttr(clean.chequeNo || "-")}</td>
       <td>${moneyValue(clean.totalAmount)}</td>
       <td><button class="compact-action" data-action="load-pdc-receipt" data-record-id="${pdcAttr(clean.id)}">Load</button></td>
     </tr>`;
@@ -1499,19 +1471,10 @@ function normalizeCashVoucher(record = {}, type = "receipt") {
   return { ...clean, ...cashVoucherFinancials(clean, type) };
 }
 
-function cashVoucherFinancials(record = {}, type = "receipt") {
-  const lines = (record.lines || []).map((line) => normalizeCashVoucherLine(line, type));
-  const grossAmount = sumBy(lines, "amount");
-  const discountAmount = type === "receipt" ? sumBy(lines, "discount") : 0;
-  const totalAmount = Math.max(0, grossAmount - discountAmount);
-  const openingBalance = Number(record.openingBalance || 0);
-  const closingBalance = type === "payment" ? openingBalance - totalAmount : openingBalance + totalAmount;
-  return { grossAmount, discountAmount, totalAmount, openingBalance, closingBalance };
-}
 
 function cashVoucherDraft(type) {
   if (!cashVoucherDrafts[type]) {
-    cashVoucherDrafts[type] = normalizeCashVoucher(state[cashVoucherStorageKey(type)]?.[0] || defaultCashVoucher(type), type);
+    cashVoucherDrafts[type] = normalizeCashVoucher((sharedWorkspace ? null : state[cashVoucherStorageKey(type)]?.[0]) || defaultCashVoucher(type), type);
   }
   return cashVoucherDrafts[type];
 }
@@ -1567,7 +1530,7 @@ function cashVoucherHeader(type, record) {
 }
 
 function cashVoucherField(type, field, value = "", inputType = "text") {
-  return `<input data-cash-voucher-type="${type}" data-cash-voucher-field="${field}" type="${inputType}" value="${value ?? ""}" />`;
+  return `<input data-cash-voucher-type="${type}" data-cash-voucher-field="${field}" type="${inputType}" value="${escapeHtml(value ?? "")}" />`;
 }
 
 function cashVoucherSelect(type, field, label, options, selected, disabled = false) {
@@ -1576,7 +1539,7 @@ function cashVoucherSelect(type, field, label, options, selected, disabled = fal
 
 function cashVoucherSelectOnly(type, field, options, selected, disabled = false) {
   const unique = [...new Set((options || []).filter(Boolean))];
-  return `<select data-cash-voucher-type="${type}" data-cash-voucher-field="${field}" ${disabled ? "disabled" : ""}>${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select data-cash-voucher-type="${type}" data-cash-voucher-field="${field}" ${disabled ? "disabled" : ""}>${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function cashVoucherEntryRow(type, record) {
@@ -1586,7 +1549,7 @@ function cashVoucherEntryRow(type, record) {
   const discountHead = type === "receipt" ? `<th>Discount</th>` : "";
   const discountCell = type === "receipt" ? `<td><input class="numeric" data-cash-voucher-type="${type}" data-cash-voucher-entry-field="discount" type="number" value="${moneyValue(entry.discount)}" /></td>` : "";
   return `
-    <datalist id="${listId}">${heads.map((account) => `<option value="${account.name}" data-id="${account.id}"></option>`).join("")}</datalist>
+    <datalist id="${listId}">${heads.map((account) => `<option value="${escapeHtml(account.name)}" data-id="${escapeHtml(account.id)}"></option>`).join("")}</datalist>
     <div class="bank-transaction-entry-wrap">
       <table class="bank-transaction-entry-grid cash-voucher-entry-grid ${type}">
         <colgroup>
@@ -1595,12 +1558,12 @@ function cashVoucherEntryRow(type, record) {
         <thead><tr><th>Head ID</th><th>Account Head</th><th>Amount</th>${discountHead}<th>Remarks</th><th>Voucher No</th><th>Voucher Date</th><th></th></tr></thead>
         <tbody>
           <tr>
-            <td><input data-cash-voucher-type="${type}" data-cash-voucher-entry-field="headId" value="${entry.headId}" /></td>
-            <td><input list="${listId}" data-cash-voucher-type="${type}" data-cash-voucher-entry-field="accountHead" value="${entry.accountHead}" /></td>
+            <td><input data-cash-voucher-type="${type}" data-cash-voucher-entry-field="headId" value="${escapeHtml(entry.headId)}" /></td>
+            <td><input list="${listId}" data-cash-voucher-type="${type}" data-cash-voucher-entry-field="accountHead" value="${escapeHtml(entry.accountHead)}" /></td>
             <td><input class="numeric" data-cash-voucher-type="${type}" data-cash-voucher-entry-field="amount" type="number" value="${moneyValue(entry.amount)}" /></td>
             ${discountCell}
-            <td><input data-cash-voucher-type="${type}" data-cash-voucher-entry-field="remarks" value="${entry.remarks}" /></td>
-            <td><input data-cash-voucher-type="${type}" data-cash-voucher-entry-field="voucherNo" value="${entry.voucherNo}" /></td>
+            <td><input data-cash-voucher-type="${type}" data-cash-voucher-entry-field="remarks" value="${escapeHtml(entry.remarks)}" /></td>
+            <td><input data-cash-voucher-type="${type}" data-cash-voucher-entry-field="voucherNo" value="${escapeHtml(entry.voucherNo)}" /></td>
             <td><input data-cash-voucher-type="${type}" data-cash-voucher-entry-field="voucherDate" type="date" value="${toDateInputValue(entry.voucherDate)}" /></td>
             <td><button class="compact-action" data-action="add-cash-voucher-line-${type}">Add</button></td>
           </tr>
@@ -1625,12 +1588,12 @@ function cashVoucherTable(type, record) {
             <tr>
               <td>${index + 1}</td>
               <td><button class="line-delete" data-action="delete-cash-voucher-line-${type}" data-index="${index}" title="Remove row">x</button></td>
-              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="headId" value="${line.headId}" /></td>
-              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="accountHead" value="${line.accountHead}" /></td>
+              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="headId" value="${escapeHtml(line.headId)}" /></td>
+              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="accountHead" value="${escapeHtml(line.accountHead)}" /></td>
               <td><input class="numeric" data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="amount" type="number" value="${moneyValue(line.amount)}" /></td>
               ${type === "receipt" ? `<td><input class="numeric" data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="discount" type="number" value="${moneyValue(line.discount)}" /></td>` : ""}
-              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="remarks" value="${line.remarks}" /></td>
-              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="voucherNo" value="${line.voucherNo}" /></td>
+              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="remarks" value="${escapeHtml(line.remarks)}" /></td>
+              <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="voucherNo" value="${escapeHtml(line.voucherNo)}" /></td>
               <td><input data-cash-voucher-type="${type}" data-cash-voucher-line="${index}" data-cash-voucher-line-field="voucherDate" type="date" value="${toDateInputValue(line.voucherDate)}" /></td>
             </tr>
           `).join("")}
@@ -1662,7 +1625,7 @@ function cashVoucherFooter(type, record) {
         <label><input type="checkbox" data-cash-voucher-type="${type}" data-cash-voucher-field="enableCashAccount" ${record.enableCashAccount ? "checked" : ""} /> Enable Cash A/c</label>
         <label><input type="checkbox" data-cash-voucher-type="${type}" data-cash-voucher-field="rateFixed" ${record.rateFixed ? "checked" : ""} /> Rate Fixed</label>
       </div>
-      <label class="bank-transaction-narration"><span>Narration</span><textarea data-cash-voucher-type="${type}" data-cash-voucher-field="narration">${record.narration || ""}</textarea></label>
+      <label class="bank-transaction-narration"><span>Narration</span><textarea data-cash-voucher-type="${type}" data-cash-voucher-field="narration">${escapeHtml(record.narration || "")}</textarea></label>
     </div>
   `;
 }
@@ -1734,6 +1697,7 @@ function directEntryFinancials(record = {}) {
 }
 
 function directEntryRecord() {
+  if (sharedWorkspace && directEntryDraft?.sharedSaved) return directEntryDraft;
   directEntryDraft = normalizeDirectEntry(directEntryDraft || state.directEntries?.[0] || defaultDirectEntry());
   return directEntryDraft;
 }
@@ -1864,21 +1828,15 @@ function defaultExpenseEntryLine() {
 }
 
 function normalizeExpenseEntryLine(line = {}) {
-  const taxable = Number(line.taxable || 0);
-  const gst = Number(line.gst || 0);
-  const tdsPercent = Number(line.tdsPercent || 0);
-  const tds = Number(line.tds || (taxable * tdsPercent / 100) || 0);
+  const amounts = expenseLineAmounts(line);
   return {
     id: line.id || crypto.randomUUID(),
     ledgerHead: line.ledgerHead || "",
     billNo: line.billNo || "",
     billDate: toDateInputValue(line.billDate || new Date()),
     hsnCode: line.hsnCode || "",
-    taxable,
-    gst,
-    tdsPercent,
-    tds,
-    total: Number(line.total || (taxable + gst - tds) || 0),
+    ...amounts,
+    total: Number(line.total || amounts.total || 0),
     remarks: line.remarks || ""
   };
 }
@@ -1887,7 +1845,7 @@ function defaultExpenseEntry() {
   const today = toDateInputValue(new Date());
   return normalizeExpenseEntry({
     id: crypto.randomUUID(),
-    entryNo: `EX${String((state?.expenseEntries || []).length + 1).padStart(5, "0")}`,
+    entryNo: sharedWorkspace ? "" : `EX${String((state?.expenseEntries || []).length + 1).padStart(5, "0")}`,
     refNo: "",
     date: today,
     time: nowTimeWithSeconds(),
@@ -1927,15 +1885,11 @@ function normalizeExpenseEntry(record = {}) {
 }
 
 function expenseEntryFinancials(record = {}) {
-  const lines = (record.lines || []).map(normalizeExpenseEntryLine);
-  const billAmount = sumField(lines, "taxable");
-  const gstAmount = sumField(lines, "gst");
-  const tdsAmount = sumField(lines, "tds");
-  const invoiceTotal = sumField(lines, "total");
-  return { billAmount, gstAmount, tdsAmount, invoiceTotal };
+  return expenseTotals((record.lines || []).map(normalizeExpenseEntryLine));
 }
 
 function expenseEntryRecord() {
+  if (sharedWorkspace) return expenseEntryDraft ||= defaultExpenseEntry();
   expenseEntryDraft = normalizeExpenseEntry(expenseEntryDraft || state.expenseEntries?.[0] || defaultExpenseEntry());
   return expenseEntryDraft;
 }
@@ -1972,19 +1926,19 @@ function expenseEntryHeader(record) {
     <div class="account-entry-header expense-entry-header">
       <fieldset>
         <legend>Entry Details</legend>
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-expense-entry-field="entryNo" value="${record.entryNo}" /><input data-expense-entry-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Entry Date, Time</span><span class="field-pair"><input type="date" data-expense-entry-field="date" value="${record.date}" /><input data-expense-entry-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-expense-entry-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-expense-entry-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Entry Date, Time</span><span class="field-pair"><input type="date" data-expense-entry-field="date" value="${escapeHtml(record.date)}" /><input data-expense-entry-field="time" value="${escapeHtml(record.time)}" /></span></label>
         ${expenseSelect("costCenter", "Cost Center", bankCostCenters(), record.costCenter)}
         ${expenseSelect("cashAccount", "Cash Account", ["Cash in Hand", ...bankAccountOptions()], record.cashAccount)}
       </fieldset>
       <fieldset>
         <legend>Remarks</legend>
-        <textarea data-expense-entry-field="remarks">${record.remarks || ""}</textarea>
+        <textarea data-expense-entry-field="remarks">${escapeHtml(record.remarks || "")}</textarea>
       </fieldset>
       <fieldset>
         <legend>Supplier Details</legend>
         ${expenseInputWithList("supplier", "Supplier", expenseSupplierOptions(), record.supplier)}
-        <label class="classic-field"><span>GSTIN</span><input data-expense-entry-field="gstin" value="${record.gstin}" /></label>
+        <label class="classic-field"><span>GSTIN</span><input data-expense-entry-field="gstin" value="${escapeHtml(record.gstin)}" /></label>
         ${expenseSelect("preparedBy", "Prepared By", bankStaffOptions(), record.preparedBy)}
         <div class="expense-type-row">
           ${expenseSelect("supplierType", "Type", ["Local", "Interstate", "Unregistered"], record.supplierType)}
@@ -2000,7 +1954,7 @@ function expenseEntryEntryRow(record) {
   const listId = "expense-ledger-heads";
   const heads = bankAccountHeadOptions();
   return `
-    <datalist id="${listId}">${heads.map((account) => `<option value="${account.name}"></option>`).join("")}</datalist>
+    <datalist id="${listId}">${heads.map((account) => `<option value="${escapeHtml(account.name)}"></option>`).join("")}</datalist>
     <div class="account-entry-entry-wrap">
       <table class="account-entry-grid expense-entry-grid">
         <colgroup>
@@ -2008,16 +1962,16 @@ function expenseEntryEntryRow(record) {
         </colgroup>
         <thead><tr><th>Ledger Head</th><th>Bill No</th><th>Bill Date</th><th>HSN Code</th><th>Taxable</th><th>GST</th><th>TDS%</th><th>TDS</th><th>Total</th><th>Remarks</th><th></th></tr></thead>
         <tbody><tr>
-          <td><input list="${listId}" data-expense-entry-entry-field="ledgerHead" value="${entry.ledgerHead}" /></td>
-          <td><input data-expense-entry-entry-field="billNo" value="${entry.billNo}" /></td>
-          <td><input type="date" data-expense-entry-entry-field="billDate" value="${entry.billDate}" /></td>
-          <td><input data-expense-entry-entry-field="hsnCode" value="${entry.hsnCode}" /></td>
+          <td><input list="${listId}" data-expense-entry-entry-field="ledgerHead" value="${escapeHtml(entry.ledgerHead)}" /></td>
+          <td><input data-expense-entry-entry-field="billNo" value="${escapeHtml(entry.billNo)}" /></td>
+          <td><input type="date" data-expense-entry-entry-field="billDate" value="${escapeHtml(entry.billDate)}" /></td>
+          <td><input data-expense-entry-entry-field="hsnCode" value="${escapeHtml(entry.hsnCode)}" /></td>
           <td><input class="numeric" type="number" data-expense-entry-entry-field="taxable" value="${moneyValue(entry.taxable)}" /></td>
           <td><input class="numeric" type="number" data-expense-entry-entry-field="gst" value="${moneyValue(entry.gst)}" /></td>
           <td><input class="numeric" type="number" data-expense-entry-entry-field="tdsPercent" value="${moneyValue(entry.tdsPercent)}" /></td>
           <td><input class="numeric" type="number" data-expense-entry-entry-field="tds" value="${moneyValue(entry.tds)}" /></td>
           <td><input class="numeric auto-field" value="${moneyValue(entry.total)}" readonly /></td>
-          <td><input data-expense-entry-entry-field="remarks" value="${entry.remarks}" /></td>
+          <td><input data-expense-entry-entry-field="remarks" value="${escapeHtml(entry.remarks)}" /></td>
           <td><button class="compact-action" data-action="add-expense-entry-line">Add</button></td>
         </tr></tbody>
       </table>
@@ -2039,16 +1993,16 @@ function expenseEntryTable(record) {
             <tr>
               <td>${index + 1}</td>
               <td><button class="line-delete" data-action="delete-expense-entry-line" data-index="${index}" title="Remove row">x</button></td>
-              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="ledgerHead" value="${line.ledgerHead}" /></td>
-              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="billNo" value="${line.billNo}" /></td>
-              <td><input type="date" data-expense-entry-line="${index}" data-expense-entry-line-field="billDate" value="${line.billDate}" /></td>
-              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="hsnCode" value="${line.hsnCode}" /></td>
+              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="ledgerHead" value="${escapeHtml(line.ledgerHead)}" /></td>
+              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="billNo" value="${escapeHtml(line.billNo)}" /></td>
+              <td><input type="date" data-expense-entry-line="${index}" data-expense-entry-line-field="billDate" value="${escapeHtml(line.billDate)}" /></td>
+              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="hsnCode" value="${escapeHtml(line.hsnCode)}" /></td>
               <td><input class="numeric" type="number" data-expense-entry-line="${index}" data-expense-entry-line-field="taxable" value="${moneyValue(line.taxable)}" /></td>
               <td><input class="numeric" type="number" data-expense-entry-line="${index}" data-expense-entry-line-field="gst" value="${moneyValue(line.gst)}" /></td>
               <td><input class="numeric" type="number" data-expense-entry-line="${index}" data-expense-entry-line-field="tdsPercent" value="${moneyValue(line.tdsPercent)}" /></td>
               <td><input class="numeric" type="number" data-expense-entry-line="${index}" data-expense-entry-line-field="tds" value="${moneyValue(line.tds)}" /></td>
               <td><input class="numeric auto-field" value="${moneyValue(line.total)}" readonly /></td>
-              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="remarks" value="${line.remarks}" /></td>
+              <td><input data-expense-entry-line="${index}" data-expense-entry-line-field="remarks" value="${escapeHtml(line.remarks)}" /></td>
             </tr>
           `).join("")}
         </tbody>
@@ -2059,12 +2013,12 @@ function expenseEntryTable(record) {
 
 function expenseSelect(field, label, options, selected) {
   const unique = [...new Set((options || []).filter(Boolean))];
-  return `<label class="classic-field"><span>${label}</span><select data-expense-entry-field="${field}">${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${option}</option>`).join("")}</select></label>`;
+  return `<label class="classic-field"><span>${label}</span><select data-expense-entry-field="${field}">${unique.map((option) => `<option ${option === selected ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select></label>`;
 }
 
 function expenseInputWithList(field, label, options, value) {
   const listId = `expense-${field}-options`;
-  return `<label class="classic-field"><span>${label}</span><input list="${listId}" data-expense-entry-field="${field}" value="${value || ""}" /><datalist id="${listId}">${options.map((option) => `<option value="${option}"></option>`).join("")}</datalist></label>`;
+  return `<label class="classic-field"><span>${label}</span><input list="${listId}" data-expense-entry-field="${field}" value="${escapeHtml(value || "")}" /><datalist id="${listId}">${options.map((option) => `<option value="${escapeHtml(option)}"></option>`).join("")}</datalist></label>`;
 }
 
 const CUSTOM_VOUCHER_ACCOUNT_TYPES = ["Receivable", "Payable"];
@@ -2094,7 +2048,7 @@ function defaultCustomVoucherEntryLine() {
 
 function defaultCustomVoucher() {
   const today = toDateInputValue(new Date());
-  const staff = (state?.staffs || []).find((item) => item.name === "ABDUL SALAM AP") || state?.staffs?.[0] || seed.staffs[0];
+  const staff = (state?.staffs || []).find((item) => item.name === "ABDUL SALAM AP") || state?.staffs?.[0] || (sharedWorkspace ? { name: sharedStaff?.username } : seed.staffs[0]);
   const partyName = customVoucherParties("Receivable")[0] || "";
   return {
     id: crypto.randomUUID(),
@@ -2195,6 +2149,7 @@ function buildCustomVoucherLinesFromEntry(entry = {}, periodFrom, periodTo) {
 }
 
 function customVoucherDraftRecord() {
+  if (sharedWorkspace && customVoucherDraft?.sharedSaved) return customVoucherDraft;
   customVoucherDraft = normalizeCustomVoucher(customVoucherDraft || defaultCustomVoucher());
   return customVoucherDraft;
 }

@@ -225,10 +225,23 @@ function deleteOperationalRecord(kind) {
   try{if(draft){const saved=(state[config.collection]||[]).find(item=>item.id===draft.id);if(saved)removeOperationalRecord(kind,saved);}config.set(freshOperationalRecord(config));saveState();render();toast('Entry deleted.');return true;}
   catch(error){toast(error.message);return false;}
 }
-function servicePendingJobSelector(){return '<label class="classic-field"><span>Service job</span><select data-service-source><option value="">Select job to close</option>'+(state.serviceJobs||[]).filter(job=>!(state.serviceClosures||[]).some(close=>close.sourceJobId===job.id&&close.id!==serviceCloseDraft?.id)).map(job=>'<option value="'+escapeHtml(job.id)+'" '+(serviceCloseDraft?.sourceJobId===job.id?'selected':'')+'>'+escapeHtml(job.entryNo+' — '+job.partyName)+'</option>').join('')+'</select></label>';}
+function servicePendingJobSelector() {
+  const choices = (state.serviceJobs || []).filter((job) => sharedWorkspace
+    ? job.sharedPending || (serviceCloseDraft?.saved && serviceCloseDraft.sourceJobId === job.id)
+    : !(state.serviceClosures || []).some((close) => close.sourceJobId === job.id && close.id !== serviceCloseDraft?.id));
+  const options = choices.map((job) => `<option value="${escapeHtml(job.id)}" ${serviceCloseDraft?.sourceJobId === job.id ? "selected" : ""}>${escapeHtml(job.entryNo + " — " + job.partyName)}</option>`);
+  return `<label class="classic-field"><span>Service job</span><select data-service-source><option value="">Select job to close</option>${options.join("")}</select></label>`;
+}
 document.addEventListener('change',event=>{
   if(event.target.hasAttribute('data-polishing-movement')){polishingDraft={...(polishingDraft||defaultPolishingEntry()),movement:event.target.value};}
-  if(event.target.hasAttribute('data-service-source')){if(loadServiceJobForClose(event.target.value))render();}
+  if(event.target.hasAttribute('data-service-source')){
+    if (loadServiceJobForClose(event.target.value)) render();
+    else if (sharedWorkspace && !event.target.value && serviceCloseDraft && !serviceCloseDraft.saved) {
+      const { id, entryNo, suggestedEntryNo } = serviceCloseDraft;
+      serviceCloseDraft = { ...defaultServiceJob("Close"), id, entryNo, suggestedEntryNo };
+      render();
+    }
+  }
 });
 function postOperationalBalance(kind,record) {
   const key=operationalRecordKey(kind,record),fingerprint=JSON.stringify({kind,lines:record.lines});
@@ -280,12 +293,15 @@ function postOperationalTransfer(record) {
   state.operationalPostings[key]={kind:'transfer',sourceId:record.id,fingerprint,entries,moves:[]};
 }
 function operationalPartyOpening(kind,record) {
-  const smith=kind==='smith',name=smith?(record.smithName||record.partyName):(record.jewellerName||record.partyName),master=(state.parties||[]).find(p=>p.name===name&&p.type===(smith?'Smith':'Jeweller'));
+  const smith=kind==='smith',name=smith?(record.smithName||record.partyName):(record.jewellerName||record.partyName);
+  const code=sharedWorkspace&&(smith ? record.smithCode||record.partyCode : record.jewellerCode||record.partyCode);
+  const same=(otherName,otherCode)=>code&&otherCode ? code===otherCode : otherName===name;
+  const master=(state.parties||[]).find(p=>p.type===(smith?'Smith':'Jeweller')&&same(p.name,p.customerCode||p.id));
   let opening=Number(master?.openingWeight||0);
   const collection=smith?'smithWorkOrders':'jewellerWorkOrders',weight=smith?'smWeight':'jwWeight';
-  for(const prior of state[collection]||[])if(prior.id!==record.id&&operationalIsPrior(prior,record)&&(smith?prior.smithName:prior.jewellerName)===name)for(const line of prior.lines||[])opening+=Number(line[weight]||0)*(line.mode==='OUT'?1:-1);
+  for(const prior of state[collection]||[])if(prior.id!==record.id&&operationalIsPrior(prior,record)&&same(smith?prior.smithName:prior.jewellerName,smith?prior.smithCode:prior.jewellerCode))for(const line of prior.lines||[])opening+=Number(line[weight]||0)*(line.mode==='OUT'?1:-1);
   const cashCollection=smith?'cashWeightSmiths':'cashWeightJewellers';
-  for(const prior of state[cashCollection]||[])if(prior.id!==record.id&&operationalIsPrior(prior,record)&&prior.partyName===name)opening+=workflowSum(prior.lines||[],'netWeight')*(prior.mode==='Receipt'?1:-1);
+  for(const prior of state[cashCollection]||[])if(prior.id!==record.id&&operationalIsPrior(prior,record)&&same(prior.partyName,prior.partyCode))opening+=workflowSum(prior.lines||[],'netWeight')*(prior.mode==='Receipt'?1:-1);
   return workflowRound(opening);
 }
 function renderOperationalKeepingEntry() {
@@ -377,7 +393,8 @@ function updateOperationalTotalsPreview() {
  }catch{/* Incomplete typed values are validated on Save; do not discard the entry row. */}
 }
 document.addEventListener('input',event=>{
- if(event.target.dataset.lineField==='barcode'&&active==='Work Orders'){
+ if(event.target.dataset.lineField==='barcode'&&active==='Work Orders'&&
+     !(sharedWorkspace && sharedWorkConfig(sharedStockDocumentKind()))){
    const kind=currentOperationalKind(),row=event.target.closest('tr'),stock=findStockByBarcode(event.target.value);
    if(kind&&row&&stock&&!['serviceNew','serviceClose'].includes(kind)){
      const config=operationalConfig(kind),draft=config.get()||config.fresh(),details=operationalBarcodeDetails(kind,draft,stock);
@@ -406,7 +423,9 @@ function updateTransferBarcodeRow(field,line) {
 function loadServiceJobForClose(id) {
  const job=(state.serviceJobs||[]).find(job=>job.id===id);if(!job)return false;
  const current=serviceCloseDraft;
+ if(sharedWorkspace&&(!job.sharedPending||current?.saved))return false;
  const draft=current?.sourceJobId===job.id?current:freshOperationalRecord(operationalConfig('serviceClose'));
+ if(sharedWorkspace&&current&&current!==draft)Object.assign(draft,{id:current.id,entryNo:current.entryNo,suggestedEntryNo:current.suggestedEntryNo});
  serviceCloseDraft=normalizeServiceJob({...draft,sourceJobId:job.id,partyName:job.partyName,partyAccount:job.partyAccount,place:job.place||'',contactNo:job.contactNo||'',advance:job.advance,approxAmount:job.approxAmount,lines:structuredClone(job.lines),jobStatus:'Closed'},'Close');return true;
 }
 function operationalPendingCount() {

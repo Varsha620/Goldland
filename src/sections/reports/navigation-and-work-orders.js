@@ -151,7 +151,7 @@ function stockAdjustmentReportToolbar() {
 }
 
 function stockAdjustmentReportConfig() {
-  const rows = (state.stockAdjustments || [])
+  const rows = reportRecords("stockAdjustments")
     .filter((record) => isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to))
     .flatMap((record) => (record.lines || []).map((source) => {
       const line = normalizeStockAdjustmentLine(source);
@@ -207,7 +207,7 @@ function smithTransferReportScreen() {
 }
 
 function smithTransferPartyOptions() {
-  const savedNames = (state.smithWorkOrders || []).map((record) => record.smithName);
+  const savedNames = reportRecords("smithWorkOrders").map((record) => record.smithName);
   const masterNames = (state.parties || []).filter((party) => party.type === "Smith").map((party) => party.name);
   return [...new Set([...masterNames, ...savedNames].filter(Boolean))].sort((left, right) => left.localeCompare(right));
 }
@@ -219,7 +219,7 @@ function smithTransferReportToolbar() {
 }
 
 function smithTransferReportConfig() {
-  const rows = (state.smithWorkOrders || [])
+  const rows = reportRecords("smithWorkOrders")
     .filter((record) => isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to))
     .filter((record) => !salesReportOptions.smithTransferParty || record.smithName === salesReportOptions.smithTransferParty)
     .flatMap((record) => (record.lines || []).map((source, index) => {
@@ -252,7 +252,7 @@ function smithTransferReportConfig() {
 
 function smithLedgerParties() {
   const masters = (state.parties || []).filter((party) => party.type === "Smith");
-  const savedNames = [...(state.smithWorkOrders || []).map((record) => record.smithName), ...(state.cashWeightSmiths || []).map((record) => record.partyName)].filter(Boolean);
+  const savedNames = [...reportRecords("smithWorkOrders").map((record) => record.smithName), ...reportRecords("cashWeightSmiths").map((record) => record.partyName)].filter(Boolean);
   const map = new Map(masters.map((party) => [party.name, party]));
   savedNames.forEach((name) => { if (!map.has(name)) map.set(name, { id: "", customerCode: "", name, mobile: "", address: "", place: "", careOf: "", openingWeight: 0 }); });
   return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
@@ -270,7 +270,7 @@ function jewellerTransferReportToolbar() {
 
 function jewellerTransferReportConfig() {
   const sampleOut = salesReportOptions.jewellerTransferFilter === "Sample OUT";
-  const rows = (state.jewellerWorkOrders || [])
+  const rows = reportRecords("jewellerWorkOrders")
     .filter((record) => isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to))
     .flatMap((record) => (record.lines || []).map((source, index) => ({ record, source, index, line: normalizeJewellerWorkLine(source) })))
     .filter(({ record, line }) => !sampleOut || line.mode === "OUT" || String(record.transType || "").toLowerCase() === "sample out")
@@ -320,7 +320,7 @@ function smithLedgerPartyPicker() {
 function smithWeightLedgerEntries() {
   const party = smithLedgerParties().find((item) => item.name === selectedSmithLedgerParty) || {};
   const from = toDateInputValue(smithLedgerOptions.from), to = toDateInputValue(smithLedgerOptions.to);
-  const records = (state.smithWorkOrders || []).filter((record) => record.smithName === selectedSmithLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
+  const records = reportRecords("smithWorkOrders").filter((record) => record.smithName === selectedSmithLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
   const movement = (record) => {
     const lines = (record.lines || []).map(normalizeSmithWorkLine);
     return { toSmith: lines.filter((line) => line.mode === "OUT").reduce((sum, line) => sum + line.smWeight, 0), fromSmith: lines.filter((line) => line.mode === "IN").reduce((sum, line) => sum + line.smWeight, 0) };
@@ -348,7 +348,7 @@ function smithWeightLedgerToolbar() {
 
 function jewellerLedgerParties() {
   const masters = (state.parties || []).filter((party) => party.type === "Jeweller");
-  const savedNames = (state.jewellerWorkOrders || []).map((record) => record.jewellerName).filter(Boolean);
+  const savedNames = reportRecords("jewellerWorkOrders").map((record) => record.jewellerName).filter(Boolean);
   const map = new Map(masters.map((party) => [party.name, party]));
   savedNames.forEach((name) => { if (!map.has(name)) map.set(name, { id: "", customerCode: "", name, mobile: "", address: "", place: "", careOf: "", openingWeight: 0 }); });
   return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
@@ -377,7 +377,7 @@ function jewellerLedgerPartyPicker() {
 function jewellerWeightLedgerEntries() {
   const party = jewellerLedgerParties().find((item) => item.name === selectedJewellerLedgerParty) || {};
   const from = toDateInputValue(jewellerLedgerOptions.from), to = toDateInputValue(jewellerLedgerOptions.to);
-  const records = (state.jewellerWorkOrders || []).filter((record) => record.jewellerName === selectedJewellerLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
+  const records = reportRecords("jewellerWorkOrders").filter((record) => record.jewellerName === selectedJewellerLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
   const movement = (record) => {
     const lines = (record.lines || []).map(normalizeJewellerWorkLine);
     return { toJeweller: lines.filter((line) => line.mode === "OUT").reduce((sum, line) => sum + line.jwWeight, 0), fromJeweller: lines.filter((line) => line.mode === "IN").reduce((sum, line) => sum + line.jwWeight, 0) };
@@ -422,7 +422,7 @@ function jewellerDetailedLedgerPartyPicker() {
 function jewellerDetailedLedgerConfig() {
   const party = jewellerLedgerParties().find((item) => item.name === selectedJewellerDetailedLedgerParty) || {};
   const from = toDateInputValue(jewellerDetailedLedgerOptions.from), to = toDateInputValue(jewellerDetailedLedgerOptions.to);
-  const records = (state.jewellerWorkOrders || []).filter((record) => record.jewellerName === selectedJewellerDetailedLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
+  const records = reportRecords("jewellerWorkOrders").filter((record) => record.jewellerName === selectedJewellerDetailedLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
   let openingWeight = Number(party.openingWeight || 0), openingPureWeight = openingWeight * Number(party.touch || 100) / 100;
   records.filter((record) => toDateInputValue(record.date) < from).forEach((record) => (record.lines || []).map(normalizeJewellerWorkLine).forEach((line) => { const sign = line.mode === "OUT" ? 1 : -1; openingWeight += sign * line.jwWeight; openingPureWeight += sign * line.pureWeight; }));
   const rows = [{ sl: 1, entryNo: "0", entryDate: "01-01-1900", itemId: "", itemName: "Opening", mode: "IN", nos: 0, grossWeight: 0, stoneWeight: 0, touch: Number(party.touch || 0), wastage: 0, netWeight: 0, stoneCharge: 0, mcPerGram: 0, makeCharge: 0, jewellerWeight: openingWeight, pureWeight: openingPureWeight, rowTotal: openingWeight, transType: "0", remarks: "OP" }];
@@ -452,7 +452,7 @@ const JEWELLER_RECONCILIATION_OPTIONS = ["Reconciliation", "Summary", "Day Summa
 function jewellerReconciliationPartyRows() {
   const from = toDateInputValue(salesReportOptions.from), to = toDateInputValue(salesReportOptions.to);
   return jewellerLedgerParties().map((party) => {
-    const records = (state.jewellerWorkOrders || []).filter((record) => record.jewellerName === party.name);
+    const records = reportRecords("jewellerWorkOrders").filter((record) => record.jewellerName === party.name);
     let opening = Number(party.openingWeight || 0), toJeweller = 0, fromJeweller = 0;
     const movement = (record) => (record.lines || []).map(normalizeJewellerWorkLine).reduce((value, line) => {
       if (line.mode === "OUT") value.toJeweller += line.jwWeight; else value.fromJeweller += line.jwWeight;
@@ -489,7 +489,7 @@ function jewellerReconciliationTableArgs(option = salesReportOptions.jewellerRec
   }
   if (option === "Day Summary") {
     const rows = partyRows.flatMap((party) => {
-      const records = (state.jewellerWorkOrders || []).filter((record) => record.jewellerName === party.partyName && isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to));
+      const records = reportRecords("jewellerWorkOrders").filter((record) => record.jewellerName === party.partyName && isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to));
       return records.map((record, index) => {
         const lines = (record.lines || []).map(normalizeJewellerWorkLine), jewellerIn = lines.filter((line) => line.mode === "OUT").reduce((sum, line) => sum + line.jwWeight, 0), jewellerOut = lines.filter((line) => line.mode === "IN").reduce((sum, line) => sum + line.jwWeight, 0);
         return { slNo: index + 1, transMode: record.transType || "Normal Work", entryDate: displaySalesDate(record.date), groupEntryNo: record.refNo || 0, entryNo: record.entryNo, partyName: party.partyName, netIn: jewellerIn, netOut: jewellerOut, smithIn: jewellerIn, smithOut: jewellerOut };
@@ -521,7 +521,7 @@ function smithDetailedLedgerPartyPicker() {
 function smithDetailedLedgerConfig() {
   const party = smithLedgerParties().find((item) => item.name === selectedSmithDetailedLedgerParty) || {};
   const from = toDateInputValue(smithDetailedLedgerOptions.from), to = toDateInputValue(smithDetailedLedgerOptions.to);
-  const records = (state.smithWorkOrders || []).filter((record) => record.smithName === selectedSmithDetailedLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
+  const records = reportRecords("smithWorkOrders").filter((record) => record.smithName === selectedSmithDetailedLedgerParty).sort((left, right) => toDateInputValue(left.date).localeCompare(toDateInputValue(right.date)) || String(left.entryNo).localeCompare(String(right.entryNo)));
   let openingWeight = Number(party.openingWeight || 0), openingPureWeight = openingWeight * Number(party.touch || 100) / 100;
   records.filter((record) => toDateInputValue(record.date) < from).forEach((record) => (record.lines || []).map(normalizeSmithWorkLine).forEach((line) => { const sign = line.mode === "OUT" ? 1 : -1; openingWeight += sign * line.smWeight; openingPureWeight += sign * line.smWeight * line.touch / 100; }));
   const rows = [{ sl: 1, entryNo: "0", entryDate: "01-01-1900", itemId: "", itemName: "Opening", mode: "IN", nos: 0, grossWeight: 0, stoneWeight: 0, touch: Number(party.touch || 0), wastage: 0, netWeight: 0, stoneCharge: 0, mcPerGram: 0, makeCharge: 0, jewellerWeight: openingWeight, pureWeight: openingPureWeight, rowTotal: openingWeight, transType: "0", remarks: "OP" }];
@@ -552,7 +552,7 @@ const SMITH_RECONCILIATION_OPTIONS = ["Reconciliation", "Summary", "Day Summary"
 function smithReconciliationPartyRows() {
   const from = toDateInputValue(salesReportOptions.from), to = toDateInputValue(salesReportOptions.to);
   return smithLedgerParties().map((party) => {
-    const records = (state.smithWorkOrders || []).filter((record) => record.smithName === party.name);
+    const records = reportRecords("smithWorkOrders").filter((record) => record.smithName === party.name);
     let opening = Number(party.openingWeight || 0), toSmith = 0, fromSmith = 0;
     const movement = (record) => (record.lines || []).map(normalizeSmithWorkLine).reduce((value, line) => {
       if (line.mode === "OUT") value.toSmith += line.smWeight; else value.fromSmith += line.smWeight;
@@ -618,7 +618,7 @@ function additionalOrderAdvanceReportToolbar() {
 }
 
 function additionalOrderAdvanceReportConfig() {
-  const rows = (state.orderAdvances || []).filter((record) => isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to)).map((record) => {
+  const rows = reportRecords("orderAdvances").filter((record) => isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to)).map((record) => {
     const order = findSalesOrderForAdvance(record.orderId || record.orderEntryNo || record.orderRefNo);
     const orderTotal = order ? billFinancials(order).invoiceTotal : Number(record.orderTotal || 0);
     const amount = Number(record.advanceAmount || record.amount || record.totalAmount || 0), exchangeAmount = Number(record.exchangeAmount || 0), totalAdvance = amount + exchangeAmount, goldRate = Number(record.goldRateGram || record.goldRate || 0);
@@ -635,7 +635,7 @@ function orderAdvanceRefundReportScreen() {
 }
 
 function orderAdvanceRefundReportConfig() {
-  const rows = (state.orderAdvanceRefunds || []).filter((record) => isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to)).map((record) => {
+  const rows = reportRecords("orderAdvanceRefunds").filter((record) => isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to)).map((record) => {
     const refundAmount = Number(record.refundAmount || record.amount || 0), goldRate = Number(record.goldRateGram || record.goldRate || 0);
     return { branchEntryNo: record.entryNo || record.branchEntryNo || "", entryDate: displaySalesDate(record.date), refNo: record.refNo || "", orderNo: record.orderEntryNo || record.orderRefNo || "", refundAmount, refundWeight: goldRate > 0 ? refundAmount / goldRate : Number(record.refundWeight || 0), remark: record.remark || "", sourceBillId: record.id, sourceEntryNo: record.entryNo, sourceBillNo: record.refNo, sourceSection: "order-advance-refund", drillTarget: "order-advance-refund", drillStorage: "orderAdvanceRefunds", drillView: "Order Advance Refund" };
   });

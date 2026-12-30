@@ -498,17 +498,17 @@ function salesReportConfig(reportName, option) {
 }
 
 function salesReportSourceRows(reportName) {
-  const bills = (state.bills || [])
+  const bills = reportRecords("bills")
     .filter((bill) => !String(bill.type || "").toLowerCase().includes("purchase"))
     .filter((bill) => isDateWithinPeriod(bill.date, salesReportOptions.from, salesReportOptions.to));
   const sourceBills = reportName === "Sales Return"
     ? bills.filter((bill) => (bill.sections?.return || []).length)
-    : bills;
+    : sharedWorkspace ? bills.filter((bill) => bill.sections?.sales?.length) : bills;
   return sourceBills.flatMap((bill) => {
-    const financials = billFinancials(bill);
+    const financials = bill.reportFinancials || billFinancials(bill);
     const salesLines = reportName === "Sales Return" ? (bill.sections?.return || []) : (bill.sections?.sales?.length ? bill.sections.sales : [bill.line].filter(Boolean));
     return salesLines.map((line, index) => {
-      const clean = normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, reportName === "Sales Return" ? "return" : "sales");
+      const clean = bill.reportFinancials ? line : normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, reportName === "Sales Return" ? "return" : "sales");
       return {
         bill,
         sl: index + 1,
@@ -1140,14 +1140,14 @@ function salesBillWiseConfig(rows, option) {
 function salesBillWiseRows(rows) {
   return uniqueSalesBills(rows).map((bill) => {
     const relatedRows = rows.filter((row) => row.bill === bill);
-    const financials = billFinancials(bill);
+    const financials = bill.reportFinancials || billFinancials(bill);
     const totals = bill.totals || {};
     const adjustments = bill.adjustments || {};
     const breakup = normalizePaymentBreakup(bill.paymentBreakup);
     const explicitPayment = breakup.cash + breakup.gpay + breakup.card + breakup.bank + breakup.other;
     const cashReceived = explicitPayment > 0 ? breakup.cash + breakup.gpay + breakup.other : financials.cashReceived;
     const bank = breakup.bank + breakup.card;
-    const billAmount = Number(totals.billAmount ?? totals.invoiceTotal ?? financials.invoiceTotal ?? 0);
+    const billAmount = bill.reportFinancials?.invoiceTotal ?? Number(totals.billAmount ?? totals.invoiceTotal ?? financials.invoiceTotal ?? 0);
     const roundOff = Number(totals.billAmountRoundOff || Math.round(financials.invoiceTotal) - financials.invoiceTotal || 0);
     return {
       entryNo: bill.entryNo || bill.id || "",
@@ -1284,21 +1284,25 @@ function salesCustomerDetailsColumns() {
 
 function salesDayReportConfig(rows) {
   const billRows = salesBillWiseRows(rows);
-  const purchaseBills = (state.bills || [])
-    .filter((bill) => String(bill.type || "").toLowerCase().includes("purchase"))
+  const purchaseBills = reportRecords("bills")
+    .filter((bill) => String(bill.type || "").toLowerCase().includes("purchase") && (!sharedWorkspace || bill.type !== "Purchase Return"))
     .filter((bill) => isDateWithinPeriod(bill.date, salesReportOptions.from, salesReportOptions.to));
-  const expenseRows = (state.expenseEntries || [])
+  const expenseRows = reportRecords("expenseEntries")
     .filter((entry) => isDateWithinPeriod(entry.date, salesReportOptions.from, salesReportOptions.to));
-  const schemeRows = (state.schemes || [])
-    .filter((scheme) => isDateWithinPeriod(scheme.opDate || scheme.joinDate, salesReportOptions.from, salesReportOptions.to));
-  const orderAdvanceRows = (state.orderAdvances || [])
+  const schemeRows = sharedWorkspace ? reportRecords("schemeCollections").filter((record) =>
+    isDateWithinPeriod(record.date, salesReportOptions.from, salesReportOptions.to)).map((record) => ({ collection: schemeCollectionTotal(record) })) :
+    (state.schemes || []).filter((scheme) => isDateWithinPeriod(scheme.opDate || scheme.joinDate, salesReportOptions.from, salesReportOptions.to));
+  const orderAdvanceRows = reportRecords("orderAdvances")
     .filter((entry) => isDateWithinPeriod(entry.date, salesReportOptions.from, salesReportOptions.to));
-  const bankReceiptRows = (state.bankDeposits || [])
+  const bankReceiptRows = reportRecords("bankDeposits")
     .filter((entry) => isDateWithinPeriod(entry.date, salesReportOptions.from, salesReportOptions.to));
-  const bankWithdrawalRows = (state.bankWithdrawals || [])
+  const bankWithdrawalRows = reportRecords("bankWithdrawals")
     .filter((entry) => isDateWithinPeriod(entry.date, salesReportOptions.from, salesReportOptions.to));
-  const directPurchaseRows = purchaseBills.filter((bill) => /direct/i.test(`${bill.type || ""} ${bill.purchaseType || ""}`));
-  const diamondPurchaseRows = purchaseBills.filter((bill) => /diamond|dmd/i.test(`${bill.type || ""} ${bill.purchaseType || ""}`));
+  const inPeriod = (bill) => isDateWithinPeriod(bill.date || bill.invoiceDate, salesReportOptions.from, salesReportOptions.to);
+  const directPurchaseRows = sharedWorkspace ? reportRecords("directPurchases").filter(inPeriod) :
+    purchaseBills.filter((bill) => /direct/i.test(`${bill.type || ""} ${bill.purchaseType || ""}`));
+  const diamondPurchaseRows = sharedWorkspace ? [...reportRecords("diamondPurchases"), ...reportRecords("dmdStonePurchases")].filter(inPeriod) :
+    purchaseBills.filter((bill) => /diamond|dmd/i.test(`${bill.type || ""} ${bill.purchaseType || ""}`));
   const oldGoldPurchaseRows = purchaseBills.filter((bill) => /old/i.test(`${bill.type || ""} ${bill.purchaseType || ""}`));
   const rowsOut = [
     dayReportRow("Sales", "", sumField(billRows, "salesTotal")),
@@ -1340,6 +1344,7 @@ function dayReportRow(head, sub, amount) {
 
 function sumPurchaseBills(bills) {
   return bills.reduce((sum, bill) => {
+    if (bill.reportFinancials) return sum + Number(bill.reportFinancials.invoiceTotal || 0);
     const financials = billFinancials({ ...bill, sections: bill.sections || { sales: bill.lines || [], exchange: [], return: [] } });
     return sum + Number(bill.amount || bill.totalAmount || bill.invoiceTotal || bill.totals?.invoiceTotal || financials.invoiceTotal || 0);
   }, 0);
@@ -1726,7 +1731,7 @@ function salesDaySummaryColumns() {
 }
 
 function salesDmdConfig(option) {
-  const rows = (state.dmdWholesales || [])
+  const rows = reportRecords("dmdWholesales")
     .filter((bill) => isDateWithinPeriod(bill.date || bill.invoiceDate, salesReportOptions.from, salesReportOptions.to))
     .flatMap((bill) => (bill.lines || []).length ? bill.lines.map((line) => ({ bill, line })) : [{ bill, line: {} }])
     .map(({ bill, line }) => ({
@@ -1794,7 +1799,10 @@ function salesTopMovingColumns() {
 function salesPendingConfig(option) {
   const salesRows = salesReportSourceRows("Sales");
   const grouped = new Map();
-  BARCODE_WISE_CLOSING_STOCK.forEach((stock) => {
+  const stockRows = sharedWorkspace ? sharedReportStock.map((tag) => ({
+    barcode: tag.barcode, itemCategory: tag.carats !== undefined ? "Diamond" : "", iid: tag.itemId, name: tag.itemName, net: tag.net
+  })) : BARCODE_WISE_CLOSING_STOCK;
+  stockRows.forEach((stock) => {
     grouped.set(stock.barcode, {
       category: stock.itemCategory || stock.type || itemCategoryForName(stock.name),
       itemId: stock.iid || itemIdForSalesItem(stock.name),
@@ -1817,6 +1825,7 @@ function salesPendingConfig(option) {
       netDiff: 0
     };
     item.netOut -= Math.abs(Number(row.net || 0));
+    if (sharedWorkspace) item.netIn += Math.abs(Number(row.net || 0));
     item.netDiff = Number(item.netIn || 0) + Number(item.netOut || 0);
     grouped.set(barcode, item);
   });

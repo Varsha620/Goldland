@@ -158,6 +158,7 @@ function setupPdcScreens() {
       pdcView = button.dataset.pdcSection;
       accountView = "PDC Transactions";
       active = "Accounts";
+      if (sharedWorkspace) return renderScreen();
       render();
     });
   });
@@ -800,9 +801,7 @@ function setupExpenseEntryScreen() {
 
 function recalculateExpenseLine(line) {
   const clean = normalizeExpenseEntryLine(line);
-  clean.tds = Number(clean.tds || (clean.taxable * clean.tdsPercent / 100) || 0);
-  clean.total = Number(clean.taxable || 0) + Number(clean.gst || 0) - Number(clean.tds || 0);
-  return clean;
+  return { ...clean, ...expenseLineAmounts(clean) };
 }
 
 function updateExpenseEntryField(field, value) {

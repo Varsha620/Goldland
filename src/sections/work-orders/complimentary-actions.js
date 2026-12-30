@@ -67,6 +67,7 @@ function openComplimentaryPurchase() {
   active = "Work Orders";
   workOrderView = "Complimentary Item";
   complimentaryView = "Complimentary Item Purchase";
+  if (sharedWorkspace) return renderScreen();
   complimentaryPurchaseDraft = normalizeComplimentaryPurchase(complimentaryPurchaseDraft || defaultComplimentaryPurchase());
   render();
 }
@@ -75,6 +76,7 @@ function openComplimentaryIssue() {
   active = "Work Orders";
   workOrderView = "Complimentary Item";
   complimentaryView = "Complimentary Item Issue";
+  if (sharedWorkspace) return renderScreen();
   complimentaryIssueDraft = normalizeComplimentaryIssue(complimentaryIssueDraft || defaultComplimentaryIssue());
   render();
 }

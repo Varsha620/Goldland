@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Goldland legacy Sales Order export</title>
+<h1>Export browser-local Sales Orders</h1>
+<p id="status" role="status"></p>
+<button id="download" type="button" disabled>Download order export</button>
+<script>
+  const status = document.getElementById("status");
+  const button = document.getElementById("download");
+  try {
+    const stored = localStorage.getItem("goldland-state");
+    const source = stored ? JSON.parse(stored) : {};
+    const state = Object.fromEntries(["salesOrders", "orderAdvances", "orderAdvanceRefunds"].map((key) => [key, source[key] || []]));
+    if (Object.values(state).some((rows) => !Array.isArray(rows))) throw new Error("Invalid stored order data.");
+    if (state.salesOrders.length || state.orderAdvances.length || state.orderAdvanceRefunds.length) {
+      status.textContent = `Found ${state.salesOrders.length} orders, ${state.orderAdvances.length} advances and ${state.orderAdvanceRefunds.length} refunds in this browser profile.`;
+      button.disabled = false;
+      button.onclick = () => {
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ state }, null, 2)], { type: "application/json" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "goldland-browser-orders.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+    } else status.textContent = "No saved Sales Orders, advances or refunds were found for this address in this browser profile.";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+</script>
+</html>

@@ -24,6 +24,8 @@ const sections = [
   "work-orders/screens",
   "masters/screens",
   "schemes/screens",
+  "schemes/shared",
+  "reports/shared",
   "accounts/screens",
   "reports/financial",
   "reports/navigation-and-work-orders",
@@ -38,6 +40,7 @@ const sections = [
   "core/weight-entry",
   "core/event-bindings",
   "accounts/actions",
+  "accounts/shared-pdc",
   "work-orders/complimentary-actions",
   "work-orders/stock-and-job-bindings",
   "billing/entry-bindings",
@@ -63,7 +66,8 @@ export async function readAppSections() {
 }
 
 export async function readAppSource() {
-  return 'import { normalizePaymentBreakup, calculateBillLine, calculateMakingChargeWeight, calculateMakingChargeAmount, resolveMakingChargePair, billFinancials, sumLines, calculatePurchaseFinancials, OPENING_STOCK_DESCRIPTIONS, calculateOpeningStockLine, calculateDirectPurchaseLine, directPurchaseFinancials, dmdDecimal, dmdDecimalAdd, dmdDecimalNumber, dmdMoneyTerms, dmdMoneySum, dmdDiamondWeightCents, diamondPurchaseFinancials, diamondPurchaseGoldAmount, diamondPurchaseReturnFinancials, dmdStonePurchaseFinancials, calculateDiamondPurchaseReturnLine, calculateDmdReturnLine, dmdWholeSalesClassicFinancials, DMD_RETURN_TYPES, calculateDmdWholesaleLine, dmdSaleReturnFinancials, workflowRound, goldDepositAmountWeights, normalizeGoldDepositLineValues, goldDepositFinancials, normalizeSampleLineValues, normalizePolishingLineValues, normalizePolishingStoneLineValues } from "./shared/invoice-calculations.js";\n'
+  return 'import { normalizePaymentBreakup, calculateBillLine, calculateMakingChargeWeight, calculateMakingChargeAmount, resolveMakingChargePair, billFinancials, sumLines, calculatePurchaseFinancials, OPENING_STOCK_DESCRIPTIONS, calculateOpeningStockLine, calculateDirectPurchaseLine, directPurchaseFinancials, dmdDecimal, dmdDecimalAdd, dmdDecimalNumber, dmdMoneyTerms, dmdMoneySum, dmdDiamondWeightCents, diamondPurchaseFinancials, diamondPurchaseGoldAmount, diamondPurchaseReturnFinancials, dmdStonePurchaseFinancials, calculateDiamondPurchaseReturnLine, calculateDmdReturnLine, dmdWholeSalesClassicFinancials, DMD_RETURN_TYPES, calculateDmdWholesaleLine, dmdSaleReturnFinancials, workflowRound, goldDepositAmountWeights, normalizeGoldDepositLineValues, goldDepositFinancials, normalizeSampleLineValues, normalizePolishingLineValues, normalizePolishingStoneLineValues, normalizeSmithWorkLineValues, calculateSmithWorkFinancials, normalizeCashWeightSmithLineValues, calculateCashWeightSmithFinancials, normalizeJewellerWorkLineValues, calculateJewellerWorkFinancials, normalizeRefineryIssueLineValues, normalizeRefineryReturnLineValues, normalizeRefineryFinalLineValues, refineryIssueFinancialsValues, refineryReturnFinancialsValues, refineryFinalFinancialsValues, normalizeMeltingIssueLineValues, normalizeMeltingReturnLineValues, meltingReturnFinancialsValues, normalizeServiceLineValues, serviceFinancialsValues, complimentaryPurchaseLineTotal, complimentaryPurchaseTotals } from "./shared/invoice-calculations.js";\nimport { bankTransactionFinancials, cashVoucherFinancials, expenseLineAmounts, expenseTotals, pdcAllocationBalance, pdcFinancials } from "./shared/voucher-calculations.js";\n'
+    + 'import { schemeWeight, schemeInvestment } from "./shared/scheme-calculations.js";\n'
     + 'import { renderInvoiceCopy } from "./shared/invoice-copy.js";\n'
     + await readAppSections();
 }

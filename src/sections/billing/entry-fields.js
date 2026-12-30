@@ -44,14 +44,14 @@ function classicBillHeader(bill) {
   return `
     <div class="classic-bill-header">
       <div class="classic-fields left">
-        ${classicField("Entry No, Ref No", bill.entryNo)}
-        ${classicField("Date, Time", bill.date)}
+        ${classicField("Entry No, Ref No", bill.entryNo, "text", 'data-header-field="entryNo"')}
+        ${classicField("Date, Time", bill.date, "text", 'data-header-field="date"')}
         <label class="classic-field split-field"><span>Staff, Agent</span><span class="field-pair">${staffDropdownCell("staffName", bill.staffName || "")}${staffDropdownCell("customerAgent", bill.customerAgent || "")}</span></label>
-        ${classicField("Item Category", bill.itemCategory || "B2C", "select")}
+        ${classicField("Item Category", bill.itemCategory || "B2C", "select", 'data-header-field="itemCategory"')}
       </div>
       <div class="classic-center-fields">
-        <input class="classic-bill-no" value="${bill.billNo || ""}" />
-        <label class="classic-checkbox"><input type="checkbox" ${bill.prepareEinvoice ? "checked" : ""} /> <span>Prepare eINVOICE</span></label>
+        <input class="classic-bill-no" data-header-field="billNo" value="${escapeHtml(bill.billNo || "")}" />
+        <label class="classic-checkbox"><input type="checkbox" data-header-field="prepareEinvoice" ${bill.prepareEinvoice ? "checked" : ""} /> <span>Prepare eINVOICE</span></label>
       </div>
       <div class="classic-fields right">
         ${partyIdLookupField("Cust ID", bill, bill.customerId || "")}
@@ -72,17 +72,17 @@ function salesOrderHeader(order) {
   return `
     <div class="transaction-entry-header sales-order-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Order No, Ref No</span><span class="field-pair"><input value="${order.entryNo || "2221"}" /><input value="${order.refNo || ""}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" value="${dateValue}" title="${order.date || ""}" /><input value="${order.time || nowTime()}" readonly /></span></label>
+        <label class="classic-field split-field"><span>Order No, Ref No</span><span class="field-pair"><input data-header-field="entryNo" value="${escapeHtml(order.entryNo || "2221")}" /><input data-header-field="refNo" value="${escapeHtml(order.refNo || "")}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-header-field="date" type="date" value="${dateValue}" title="${escapeHtml(order.date || "")}" /><input value="${escapeHtml(order.time || nowTime())}" readonly /></span></label>
         <label class="classic-field split-field"><span>Staff, Agent</span><span class="field-pair">${staffDropdownCell("staffName", order.staffName || "")}${staffDropdownCell("customerAgent", order.customerAgent || "")}</span></label>
         <label class="classic-field"><span>Payment Type</span><select data-header-field="paymentMode"><option ${paymentMode === "Cash" ? "selected" : ""}>Cash</option><option ${paymentMode === "Credit" ? "selected" : ""}>Credit</option><option ${paymentMode === "Bank" ? "selected" : ""}>Bank</option></select></label>
-        ${classicField("Introducer", order.introducer || "")}
+        ${classicField("Introducer", order.introducer || "", "text", 'data-header-field="introducer"')}
       </div>
       <div class="classic-fields right">
-        ${partyIdLookupField("Cust ID", order, order.customerId || "")}
-        ${customerLookupField("Customer Name", "customer", order.customer || "")}
-        ${customerLookupField("Address", "address", order.address || "")}
-        ${customerLookupField("Phone", "phone", order.phone || "")}
+        ${partyIdLookupField("Cust ID", order, escapeHtml(order.customerId || ""))}
+        ${customerLookupField("Customer Name", "customer", escapeHtml(order.customer || ""))}
+        ${customerLookupField("Address", "address", escapeHtml(order.address || ""))}
+        ${customerLookupField("Phone", "phone", escapeHtml(order.phone || ""))}
         ${customerQuickAddButton()}
       </div>
     </div>
@@ -92,7 +92,7 @@ function salesOrderHeader(order) {
 
 function classicField(label, value, type = "text", attrs = "") {
   if (type === "select") {
-    return `<label class="classic-field"><span>${label}</span><select><option ${value === "B2C" ? "selected" : ""}>B2C</option><option ${value === "B2B" ? "selected" : ""}>B2B</option></select></label>`;
+    return `<label class="classic-field"><span>${label}</span><select${attrs ? ` ${attrs}` : ""}><option ${value === "B2C" ? "selected" : ""}>B2C</option><option ${value === "B2B" ? "selected" : ""}>B2B</option></select></label>`;
   }
   return `<label class="classic-field"><span>${label}</span><input${attrs ? ` ${attrs}` : ""} value="${escapeHtml(value ?? "")}" /></label>`;
 }
@@ -160,8 +160,8 @@ function purchaseInvoiceHeader(bill) {
   return `
     <div class="transaction-entry-header purchase-invoice-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input value="${entryNo}" /><input data-shared-purchase-reference value="${escapeHtml(bill?.refNo || "")}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" value="${dateValue}" title="${displayDate}" /><input value="${bill?.time || new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}" readonly /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-purchase-header="entryNo" value="${escapeHtml(entryNo)}" /><input data-purchase-header="refNo" value="${escapeHtml(bill?.refNo || "")}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-purchase-header="date" type="date" value="${dateValue}" title="${escapeHtml(displayDate)}" /><input data-purchase-header="time" value="${escapeHtml(bill?.time || new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}" readonly /></span></label>
         <label class="classic-field split-field"><span>Mode, Type</span><span class="field-pair"><select data-header-field="paymentMode"><option ${mode === "Cash" ? "selected" : ""}>Cash</option><option ${mode === "Credit" ? "selected" : ""}>Credit</option></select><select data-header-field="itemCategory"><option ${type === "B2C" ? "selected" : ""}>B2C</option><option ${type === "B2B" ? "selected" : ""}>B2B</option></select></span></label>
         <label class="classic-field"><span>Prepared By</span>${staffDropdownCell("staffName", bill?.staffName || bill?.preparedBy || "")}</label>
       </div>
@@ -608,11 +608,11 @@ function returnColumns() {
 }
 
 function purchaseEntryColumns() {
-  return ["ID", ...(sharedWorkspace ? ["Barcode"] : []), "Item", "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Wght", "Stn Charge", "RateLess%", "Rate", "Tax%", "Tax Amt", "Item Total", "Add"];
+  return ["ID", "Item", "Qty", "Gross", "Stone", "MudLess", "Less%", "Less Weight", "Touch%", "Touch Less", "Net Wght", "Stn Charge", "RateLess%", "Rate", "Tax%", "Tax Amt", "Item Total", "Add"];
 }
 
 function purchaseColumns() {
-  return ["X", "#", ...(sharedWorkspace ? ["Barcode"] : []), "Item Name", "Qty", "Gross Wght", "Stone Wght", "Mud Less", "Less %", "Wght Less", "Touch %", "Touch Less", "Net Wght", "Stone Chge", "Rate%", "Rate", "Tax%", "TaxAmt", "Amount"];
+  return ["X", "#", "Item Name", "Qty", "Gross Wght", "Stone Wght", "Mud Less", "Less %", "Wght Less", "Touch %", "Touch Less", "Net Wght", "Stone Chge", "Rate%", "Rate", "Tax%", "TaxAmt", "Amount"];
 }
 
 function purchaseReturnEntryColumns() {

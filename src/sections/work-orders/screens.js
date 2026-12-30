@@ -104,17 +104,17 @@ function serviceJobHeader(record) {
   return `
     <div class="transaction-entry-header sample-header service-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-service-field="entryNo" value="${record.entryNo}" /><input data-service-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-service-field="date" value="${toDateInputValue(record.date)}" /><input data-service-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-service-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-service-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-service-field="date" value="${toDateInputValue(record.date)}" /><input data-service-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field split-field"><span>Due Days, Date</span><span class="field-pair"><input inputmode="numeric" data-service-field="dueDays" value="${record.dueDays}" /><input type="date" data-service-field="dueDate" value="${toDateInputValue(record.dueDate)}" /></span></label>
         <label class="classic-field"><span>Sales Man</span>${employeeDropdown("salesMan", record.salesMan, "data-service-field")}</label>
         <label class="classic-field"><span>Job Status</span><select class="classic-input" data-service-field="jobStatus">${["Pending", "In Progress", "Ready", "Closed", "Cancelled"].map((status) => `<option ${record.jobStatus === status ? "selected" : ""}>${status}</option>`).join("")}</select></label>
       </div>
       <div class="classic-fields right">
-        <label class="classic-field"><span>Party Account</span><input data-service-field="partyAccount" value="${record.partyAccount}" /></label>
-        <label class="classic-field"><span>Party Name</span><input data-service-field="partyName" value="${record.partyName}" list="customer-options" /></label>
-        <label class="classic-field"><span>Place</span><input data-service-field="place" value="${record.place}" /></label>
-        <label class="classic-field"><span>Contact No.</span><input data-service-field="contactNo" value="${record.contactNo}" /></label>
+        <label class="classic-field"><span>Party Account</span><input data-service-field="partyAccount" value="${escapeHtml(record.partyAccount)}" /></label>
+        <label class="classic-field"><span>Party Name</span><input data-service-field="partyName" value="${escapeHtml(record.partyName)}" list="customer-options" /></label>
+        <label class="classic-field"><span>Place</span><input data-service-field="place" value="${escapeHtml(record.place)}" /></label>
+        <label class="classic-field"><span>Contact No.</span><input data-service-field="contactNo" value="${escapeHtml(record.contactNo)}" /></label>
       </div>
     </div>
   `;
@@ -143,7 +143,7 @@ function serviceColumns() {
 }
 
 function serviceLineInput(index, field, value, mode = "text", extraClass = "") {
-  return `<input class="grid-input ${extraClass}" data-service-line-field="${field}" data-index="${index}" inputmode="${mode}" value="${value ?? ""}" />`;
+  return `<input class="grid-input ${extraClass}" data-service-line-field="${field}" data-index="${index}" inputmode="${mode}" value="${escapeHtml(value ?? "")}" />`;
 }
 
 function serviceRow(line, index) {
@@ -163,7 +163,7 @@ function serviceRow(line, index) {
 function serviceBottom(record, totals) {
   return `
     <div class="service-bottom classic-bottom-grid">
-      <label class="classic-field remarks-wide"><span>Remarks</span><textarea data-service-field="remarks">${record.remarks}</textarea></label>
+      <label class="classic-field remarks-wide"><span>Remarks</span><textarea data-service-field="remarks">${escapeHtml(record.remarks)}</textarea></label>
       <div class="bill-totals return-bottom service-totals">
         <label><span>Aprx Amount</span><input data-service-field="approxAmount" inputmode="decimal" value="${moneyValue(totals.approxAmount)}" /></label>
         <label><span>Advance</span><input ${record.type==="Close"?"readonly":""} data-service-field="advance" inputmode="decimal" value="${moneyValue(totals.advance)}" /></label>
@@ -520,8 +520,8 @@ function meltingIssueHeader(record) {
   return `
     <div class="transaction-entry-header refinery-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-melting-issue-field="entryNo" value="${record.entryNo}" /><input data-melting-issue-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-melting-issue-field="date" value="${toDateInputValue(record.date)}" /><input data-melting-issue-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-melting-issue-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-melting-issue-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-melting-issue-field="date" value="${toDateInputValue(record.date)}" /><input data-melting-issue-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field"><span>Issue Type</span>${plainSelect("issueType", record.issueType, ["Melting", "Testing", "Re-Melting"], "data-melting-issue-field")}</label>
       </div>
       <div class="classic-fields right">
@@ -557,8 +557,8 @@ function meltingIssueColumns() {
 function meltingIssueRow(line, index) {
   return [
     index + 1,
-    line.itemId || "",
-    line.itemName || "",
+    escapeHtml(line.itemId || ""),
+    escapeHtml(line.itemName || ""),
     numericValue(line.qty, 0),
     grams(line.gross),
     grams(line.stone),
@@ -632,7 +632,7 @@ function meltingReturnIssueColumns() {
 function meltingReturnIssueRow(line, index) {
   return [
     index + 1,
-    line.itemName || "",
+    escapeHtml(line.itemName || ""),
     numericValue(line.qty, 0),
     grams(line.gross),
     grams(line.net),
@@ -645,13 +645,13 @@ function meltingReturnHeader(record) {
   return `
     <div class="transaction-entry-header refinery-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-melting-return-field="entryNo" value="${record.entryNo}" /><input data-melting-return-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-melting-return-field="date" value="${toDateInputValue(record.date)}" /><input data-melting-return-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-melting-return-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-melting-return-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-melting-return-field="date" value="${toDateInputValue(record.date)}" /><input data-melting-return-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field split-field"><span>Pending</span><span class="field-pair">${meltingPendingDropdown("pendingIssueId", record.pendingIssueId, "data-melting-return-field")}<input value="${moneyValue(activeGoldRate())}" readonly /></span></label>
       </div>
       <div class="classic-fields right">
         <label class="classic-field"><span>Prepared By</span>${employeeDropdown("preparedBy", record.preparedBy, "data-melting-return-field")}</label>
-        <label class="classic-field"><span>Remark</span><textarea data-melting-return-field="remark">${record.remark}</textarea></label>
+        <label class="classic-field"><span>Remark</span><textarea data-melting-return-field="remark">${escapeHtml(record.remark)}</textarea></label>
       </div>
     </div>
   `;
@@ -697,14 +697,14 @@ function refineryIssueHeader(record) {
   return `
     <div class="transaction-entry-header refinery-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-refinery-issue-field="entryNo" value="${record.entryNo}" /><input data-refinery-issue-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-refinery-issue-field="date" value="${toDateInputValue(record.date)}" /><input data-refinery-issue-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-refinery-issue-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-refinery-issue-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-refinery-issue-field="date" value="${toDateInputValue(record.date)}" /><input data-refinery-issue-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field split-field"><span>Expected Touch</span><span class="field-pair"><input class="important-input" data-refinery-issue-field="expectedTouch" value="${moneyValue(record.expectedTouch)}" />${plainSelect("metalType", record.metalType, ["Gold", "Silver"], "data-refinery-issue-field")}</span></label>
       </div>
       <div class="classic-fields right">
         <label class="classic-field"><span>Refiner Name</span>${refinerDropdown("refinerName", record.refinerName, "data-refinery-issue-field")}</label>
         <label class="classic-field"><span>Prepared By</span>${employeeDropdown("preparedBy", record.preparedBy, "data-refinery-issue-field")}</label>
-        <label class="classic-field"><span>Remark</span><input data-refinery-issue-field="remark" value="${record.remark}" /></label>
+        <label class="classic-field"><span>Remark</span><input data-refinery-issue-field="remark" value="${escapeHtml(record.remark)}" /></label>
       </div>
     </div>
   `;
@@ -735,8 +735,8 @@ function refineryIssueColumns() {
 function refineryIssueRow(line, index) {
   return [
     index + 1,
-    line.itemId || "",
-    line.itemName || "",
+    escapeHtml(line.itemId || ""),
+    escapeHtml(line.itemName || ""),
     numericValue(line.qty, 0),
     grams(line.gross),
     grams(line.stone),
@@ -825,7 +825,7 @@ function refineryIssuedColumns() {
 function refineryIssuedRow(line, index) {
   return [
     index + 1,
-    line.itemName || "",
+    escapeHtml(line.itemName || ""),
     numericValue(line.qty, 0),
     grams(line.gross),
     grams(line.stone),
@@ -839,13 +839,13 @@ function refineryReturnHeader(record) {
   return `
     <div class="transaction-entry-header refinery-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-refinery-return-field="entryNo" value="${record.entryNo}" /><input data-refinery-return-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-refinery-return-field="date" value="${toDateInputValue(record.date)}" /><input data-refinery-return-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-refinery-return-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-refinery-return-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-refinery-return-field="date" value="${toDateInputValue(record.date)}" /><input data-refinery-return-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field"><span>Refinary Pending</span>${refineryPendingDropdown("pendingIssueId", record.pendingIssueId, "data-refinery-return-field")}</label>
       </div>
       <div class="classic-fields right">
         <label class="classic-field"><span>Prepared By</span>${employeeDropdown("preparedBy", record.preparedBy, "data-refinery-return-field")}</label>
-        <label class="classic-field"><span>Remark</span><input data-refinery-return-field="remark" value="${record.remark}" /></label>
+        <label class="classic-field"><span>Remark</span><input data-refinery-return-field="remark" value="${escapeHtml(record.remark)}" /></label>
       </div>
     </div>
   `;
@@ -937,7 +937,7 @@ function refineryFinalTestColumns() {
 function refineryFinalTestRow(line, index) {
   return [
     index + 1,
-    line.itemName || "",
+    escapeHtml(line.itemName || ""),
     grams(line.issuedWeight),
     grams(line.meltingLoss),
     grams(line.receivedWeight),
@@ -951,14 +951,14 @@ function refineryFinalHeader(record, totals) {
   return `
     <div class="transaction-entry-header refinery-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-refinery-final-field="entryNo" value="${record.entryNo}" /><input data-refinery-final-field="refNo" value="${record.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-refinery-final-field="date" value="${toDateInputValue(record.date)}" /><input data-refinery-final-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-refinery-final-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-refinery-final-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-refinery-final-field="date" value="${toDateInputValue(record.date)}" /><input data-refinery-final-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field"><span>Refinary Pending</span>${refineryPendingDropdown("pendingIssueId", record.pendingIssueId, "data-refinery-final-field")}</label>
         <label class="classic-field split-field"><span>Expected, Diff. Touch</span><span class="field-pair"><input data-refinery-final-field="expectedTouch" value="${moneyValue(record.expectedTouch)}" /><input data-refinery-final-field="diffTouch" value="${moneyValue(record.diffTouch)}" /></span></label>
       </div>
       <div class="classic-fields right">
         <label class="classic-field"><span>Prepared By</span>${employeeDropdown("preparedBy", record.preparedBy, "data-refinery-final-field")}</label>
-        <label class="classic-field"><span>Remark</span><textarea data-refinery-final-field="remark">${record.remark}</textarea></label>
+        <label class="classic-field"><span>Remark</span><textarea data-refinery-final-field="remark">${escapeHtml(record.remark)}</textarea></label>
         <label class="classic-field split-field"><span>Issued, Refined Amt</span><span class="field-pair"><input value="${moneyValue(refineryIssueFinancials(selectedRefineryIssue(record.pendingIssueId) || {}).issueAmount)}" readonly /><input value="${moneyValue(totals.refinedAmount)}" readonly /></span></label>
       </div>
     </div>
@@ -1033,10 +1033,10 @@ function refineryPendingDropdown(field, value, attr) {
 }
 
 function meltingPendingDropdown(field, value, attr) {
-  const options = meltingPendingOptions();
+  const options = meltingPendingOptions(meltingReturnDraft?.saved ? value : "");
   return `<select class="classic-input" ${attr}="${field}">
     <option value="">Select pending issue</option>
-    ${options.map((option) => `<option value="${option.id}" ${option.id === value ? "selected" : ""}>${option.label}</option>`).join("")}
+    ${options.map((option) => `<option value="${escapeHtml(option.id)}" ${option.id === value ? "selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}
   </select>`;
 }
 
@@ -1176,8 +1176,8 @@ function smithWorkHeader(bill) {
   return `
     <div class="transaction-entry-header smith-work-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Ref. No</span><span class="field-pair"><input data-smith-field="entryNo" value="${bill.entryNo}" /><input data-smith-field="refNo" value="${bill.refNo}" /></span></label>
-        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-smith-field="date" value="${toDateInputValue(bill.date)}" /><input data-smith-field="time" value="${bill.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Ref. No</span><span class="field-pair"><input data-smith-field="entryNo" value="${escapeHtml(bill.entryNo)}" /><input data-smith-field="refNo" value="${escapeHtml(bill.refNo)}" /></span></label>
+        <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input type="date" data-smith-field="date" value="${toDateInputValue(bill.date)}" /><input data-smith-field="time" value="${escapeHtml(bill.time)}" /></span></label>
         <label class="classic-field split-field"><span>Mode, Trans Type</span><span class="field-pair">${plainSelect("paymentMode", bill.paymentMode, ["Cash", "Credit", "Bank"], "data-smith-field")}${plainSelect("transType", bill.transType, ["Normal", "Issue", "Return", "Final Return", "Melting Issue", "Melting Return"], "data-smith-field")}</span></label>
       </div>
       <div class="classic-fields middle smith-flags">
@@ -1186,7 +1186,7 @@ function smithWorkHeader(bill) {
         <label class="checkbox-line"><input type="checkbox" data-smith-check="itemTouch" ${bill.itemTouch ? "checked" : ""} /> Item Touch</label>
       </div>
       <div class="classic-fields right">
-        <label class="classic-field split-field"><span>Smith Name</span><span class="field-pair short-code"><input data-smith-field="smithCode" value="${bill.smithCode}" />${smithDropdown("smithName", bill.smithName, "data-smith-field")}</span></label>
+        <label class="classic-field split-field"><span>Smith Name</span><span class="field-pair short-code"><input data-smith-field="smithCode" value="${escapeHtml(bill.smithCode)}" />${smithDropdown("smithName", bill.smithName, "data-smith-field")}</span></label>
         <label class="classic-field split-field"><span>Prepared By</span><span class="field-pair short-code"><input value="${staffCodeForName(bill.preparedBy)}" readonly />${employeeDropdown("preparedBy", bill.preparedBy, "data-smith-field")}</span></label>
       </div>
     </div>
@@ -1197,17 +1197,17 @@ function cashWeightSmithHeader(record) {
   return `
     <div class="transaction-entry-header smith-work-header cash-smith-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-cash-smith-field="entryNo" value="${record.entryNo}" /><input type="date" data-cash-smith-field="date" value="${toDateInputValue(record.date)}" /></span></label>
-        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-cash-smith-field="refNo" value="${record.refNo}" /><input data-cash-smith-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-cash-smith-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input type="date" data-cash-smith-field="date" value="${toDateInputValue(record.date)}" /></span></label>
+        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-cash-smith-field="refNo" value="${escapeHtml(record.refNo)}" /><input data-cash-smith-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field split-field"><span>Mode, Party Type</span><span class="field-pair">${plainSelect("mode", record.mode, ["Payment", "Receipt"], "data-cash-smith-field")}<select class="classic-input" data-cash-smith-field="partyType"><option selected>Smith</option></select></span></label>
       </div>
       <div class="classic-fields middle">
         <label class="checkbox-line on-account-line"><input type="checkbox" data-cash-smith-check="onAccount" ${record.onAccount ? "checked" : ""} /> On Account</label>
       </div>
       <div class="classic-fields right">
-        <label class="classic-field split-field"><span>Party Name</span><span class="field-pair short-code"><input data-cash-smith-field="partyCode" value="${record.partyCode}" />${smithDropdown("partyName", record.partyName, "data-cash-smith-field")}</span></label>
+        <label class="classic-field split-field"><span>Party Name</span><span class="field-pair short-code"><input data-cash-smith-field="partyCode" value="${escapeHtml(record.partyCode)}" />${smithDropdown("partyName", record.partyName, "data-cash-smith-field")}</span></label>
         <label class="classic-field split-field"><span>Prepared By</span><span class="field-pair short-code"><input value="${staffCodeForName(record.preparedBy)}" readonly />${employeeDropdown("preparedBy", record.preparedBy, "data-cash-smith-field")}</span></label>
-        <label class="classic-field split-field"><span>Cash / Bank</span><span class="field-pair short-code"><input data-cash-smith-field="cashBankCode" value="${record.cashBankCode}" />${cashBankDropdown("cashBank", record.cashBank, "data-cash-smith-field")}</span></label>
+        <label class="classic-field split-field"><span>Cash / Bank</span><span class="field-pair short-code"><input data-cash-smith-field="cashBankCode" value="${escapeHtml(record.cashBankCode)}" />${cashBankDropdown("cashBank", record.cashBank, "data-cash-smith-field", record.saved)}</span></label>
       </div>
     </div>
   `;
@@ -1217,8 +1217,8 @@ function jewellerWorkHeader(bill) {
   return `
     <div class="transaction-entry-header smith-work-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-jeweller-field="entryNo" value="${bill.entryNo}" /><input type="date" data-jeweller-field="date" value="${toDateInputValue(bill.date)}" /></span></label>
-        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-jeweller-field="refNo" value="${bill.refNo}" /><input data-jeweller-field="time" value="${bill.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-jeweller-field="entryNo" value="${escapeHtml(bill.entryNo)}" /><input type="date" data-jeweller-field="date" value="${toDateInputValue(bill.date)}" /></span></label>
+        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-jeweller-field="refNo" value="${escapeHtml(bill.refNo)}" /><input data-jeweller-field="time" value="${escapeHtml(bill.time)}" /></span></label>
         <label class="classic-field split-field"><span>Mode,Trans Type</span><span class="field-pair">${plainSelect("paymentMode", bill.paymentMode, ["Cash", "Credit", "Bank"], "data-jeweller-field")}${plainSelect("transType", bill.transType, ["Normal Work", "Issue", "Return", "Final Return", "Melting Issue", "Melting Return"], "data-jeweller-field")}</span></label>
       </div>
       <div class="classic-fields middle smith-flags">
@@ -1227,7 +1227,7 @@ function jewellerWorkHeader(bill) {
       </div>
       <div class="classic-fields right">
         <label class="checkbox-line"><input type="checkbox" data-jeweller-check="jewellerChecked" ${bill.jewellerChecked ? "checked" : ""} /> Jeweller</label>
-        <label class="classic-field split-field"><span>Jeweller</span><span class="field-pair short-code"><input data-jeweller-field="jewellerCode" value="${bill.jewellerCode}" />${jewellerDropdown("jewellerName", bill.jewellerName, "data-jeweller-field")}</span></label>
+        <label class="classic-field split-field"><span>Jeweller</span><span class="field-pair short-code"><input data-jeweller-field="jewellerCode" value="${escapeHtml(bill.jewellerCode)}" />${jewellerDropdown("jewellerName", bill.jewellerName, "data-jeweller-field")}</span></label>
         <label class="classic-field split-field"><span>Prepared By</span><span class="field-pair short-code"><input value="${staffCodeForName(bill.preparedBy)}" readonly />${employeeDropdown("preparedBy", bill.preparedBy, "data-jeweller-field")}</span></label>
       </div>
     </div>
@@ -1238,17 +1238,17 @@ function cashWeightJewellerHeader(record) {
   return `
     <div class="transaction-entry-header smith-work-header cash-smith-header">
       <div class="classic-fields left">
-        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-cash-jeweller-field="entryNo" value="${record.entryNo}" /><input type="date" data-cash-jeweller-field="date" value="${toDateInputValue(record.date)}" /></span></label>
-        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-cash-jeweller-field="refNo" value="${record.refNo}" /><input data-cash-jeweller-field="time" value="${record.time}" /></span></label>
+        <label class="classic-field split-field"><span>Entry No, Date</span><span class="field-pair"><input data-cash-jeweller-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input type="date" data-cash-jeweller-field="date" value="${toDateInputValue(record.date)}" /></span></label>
+        <label class="classic-field split-field"><span>Ref. No, Time</span><span class="field-pair"><input data-cash-jeweller-field="refNo" value="${escapeHtml(record.refNo)}" /><input data-cash-jeweller-field="time" value="${escapeHtml(record.time)}" /></span></label>
         <label class="classic-field split-field"><span>Mode, Party Type</span><span class="field-pair">${plainSelect("mode", record.mode, ["Payment", "Receipt"], "data-cash-jeweller-field")}<select class="classic-input" data-cash-jeweller-field="partyType"><option selected>Jeweller</option></select></span></label>
       </div>
       <div class="classic-fields middle">
         <label class="checkbox-line on-account-line"><input type="checkbox" data-cash-jeweller-check="onAccount" ${record.onAccount ? "checked" : ""} /> On Account</label>
       </div>
       <div class="classic-fields right">
-        <label class="classic-field split-field"><span>Party Name</span><span class="field-pair short-code"><input data-cash-jeweller-field="partyCode" value="${record.partyCode}" />${jewellerDropdown("partyName", record.partyName, "data-cash-jeweller-field")}</span></label>
+        <label class="classic-field split-field"><span>Party Name</span><span class="field-pair short-code"><input data-cash-jeweller-field="partyCode" value="${escapeHtml(record.partyCode)}" />${jewellerDropdown("partyName", record.partyName, "data-cash-jeweller-field")}</span></label>
         <label class="classic-field split-field"><span>Prepared By</span><span class="field-pair short-code"><input value="${staffCodeForName(record.preparedBy)}" readonly />${employeeDropdown("preparedBy", record.preparedBy, "data-cash-jeweller-field")}</span></label>
-        <label class="classic-field split-field"><span>Cash / Bank</span><span class="field-pair short-code"><input data-cash-jeweller-field="cashBankCode" value="${record.cashBankCode}" />${cashBankDropdown("cashBank", record.cashBank, "data-cash-jeweller-field")}</span></label>
+        <label class="classic-field split-field"><span>Cash / Bank</span><span class="field-pair short-code"><input data-cash-jeweller-field="cashBankCode" value="${escapeHtml(record.cashBankCode)}" />${cashBankDropdown("cashBank", record.cashBank, "data-cash-jeweller-field", record.saved)}</span></label>
       </div>
     </div>
   `;
@@ -1261,7 +1261,7 @@ function plainSelect(field, value, options, attr) {
 function smithDropdown(field, value, attr) {
   const options = (state.parties || []).filter((party) => party.type === "Smith").map((party) => party.name).filter(Boolean);
   const list = options.length ? ["", ...options] : ["", "PRABBHA", "Heera Chains", "MJ GOLD"];
-  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function jewellerDropdown(field, value, attr) {
@@ -1285,10 +1285,11 @@ function readonlyEmployeeDropdown(value = "") {
   </select>`;
 }
 
-function cashBankDropdown(field, value, attr) {
+function cashBankDropdown(field, value, attr, saved = false) {
   const options = (state.accountMasters || []).filter((account) => /bank|cash/i.test(`${account.subSchedule} ${account.accountName}`)).map((account) => account.accountName);
   const list = options.length ? options : ["Cash in Hand", "Canara Bank Edakkara", "Scheme Cash"];
-  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  if (saved && value && !list.includes(value)) list.push(value);
+  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function staffCodeForName(name) {
@@ -1340,8 +1341,8 @@ function smithWorkRow(line, index) {
   return [
     index + 1,
     `<button class="line-delete" data-action="delete-smith-work-line" data-index="${index}">x</button>`,
-    line.barcode || "-",
-    line.itemName || "-",
+    escapeHtml(line.barcode || "-"),
+    escapeHtml(line.itemName || "-"),
     line.mode,
     numericValue(line.qty, 0),
     grams(line.gross),
@@ -1427,8 +1428,8 @@ function jewellerWorkRow(line, index) {
   return [
     index + 1,
     `<button class="line-delete" data-action="delete-jeweller-work-line" data-index="${index}">x</button>`,
-    line.barcode || "-",
-    line.itemName || "-",
+    escapeHtml(line.barcode || "-"),
+    escapeHtml(line.itemName || "-"),
     line.mode,
     numericValue(line.qty, 0),
     grams(line.gross),
@@ -1446,11 +1447,11 @@ function jewellerWorkRow(line, index) {
     grams(line.pureWeight),
     money(line.total),
     grams(line.net),
-    line.iCode || "",
-    line.itemId || "",
-    line.barSlno || "",
-    line.gType || "",
-    line.iType || "",
+    escapeHtml(line.iCode || ""),
+    escapeHtml(line.itemId || ""),
+    escapeHtml(line.barSlno || ""),
+    escapeHtml(line.gType || ""),
+    escapeHtml(line.iType || ""),
     line.description || ""
   ];
 }
@@ -1481,65 +1482,25 @@ function cashWeightJewellerRow(line, index) {
 }
 
 function smithWorkFinancials(bill) {
-  const lines = (bill.lines || []).map(normalizeSmithWorkLine);
-  const totalIn = lines.filter((line) => line.mode === "IN");
-  const totalOut = lines.filter((line) => line.mode === "OUT");
-  const totalInQty = sumField(totalIn, "qty");
-  const totalOutQty = sumField(totalOut, "qty");
-  const totalInWeight = sumField(totalIn, "smWeight");
-  const totalOutWeight = sumField(totalOut, "smWeight");
-  const smWeight = totalInWeight - totalOutWeight;
-  const opening = operationalPartyOpening("smith",bill);
-  const closing = workflowRound(opening - smWeight);
-  const stoneAmt = dmdMoneySum(lines.map(line=>line.stoneCharge||0));
-  const smithMc = dmdMoneySum(lines.map(line=>line.mc||0));
-  const lineTotal = dmdMoneySum(lines.map(line=>line.total||0));
-  const totalAmt = bill.postOnlyMc ? dmdMoneySum([stoneAmt,smithMc,...lines.map(line=>line.hmc||0)]) : lineTotal;
-  const taxableBase = dmdMoneySum([totalAmt,bill.addition||0,-Number(bill.discount||0)]);
-  const gst = bill.taxable ? dmdMoneyTerms([[taxableBase,bill.gstPct||0,.01]]) : 0;
-  const netTotal = dmdMoneySum([taxableBase,gst]);
-  const balance = dmdMoneySum([netTotal,-Number(bill.cashPayment||0)]);
-  return { totalInQty, totalOutQty, totalInWeight, totalOutWeight, smWeight, opening, closing, stoneAmt, totalAmt, smithMc, gst, netTotal, balance };
+  return bill.sharedFinancials || calculateSmithWorkFinancials({ ...bill, lines: (bill.lines || []).map(normalizeSmithWorkLine) },
+    operationalPartyOpening("smith", bill));
 }
 
 function cashWeightSmithFinancials(record) {
-  const lines = (record.lines || []).map(normalizeCashWeightSmithLine);
-  const amount = dmdMoneySum(lines.map(line=>line.amount||0));
-  const weight = sumField(lines, "weight");
-  const netWeight = sumField(lines, "netWeight");
-  const opening = operationalPartyOpening("smith",record);
-  const closing = workflowRound(opening + (record.mode === "Receipt" ? netWeight : -netWeight));
-  return { amount, weight, netWeight, opening, closing };
+  return record.sharedFinancials || calculateCashWeightSmithFinancials({
+    ...record, lines: (record.lines || []).map(normalizeCashWeightSmithLine)
+  }, operationalPartyOpening("smith", record));
 }
 
 function jewellerWorkFinancials(bill) {
-  const lines = (bill.lines || []).map(normalizeJewellerWorkLine);
-  const totalIn = lines.filter((line) => line.mode === "IN");
-  const totalOut = lines.filter((line) => line.mode === "OUT");
-  const totalInQty = sumField(totalIn, "qty");
-  const totalOutQty = sumField(totalOut, "qty");
-  const totalInWeight = sumField(totalIn, "jwWeight");
-  const totalOutWeight = sumField(totalOut, "jwWeight");
-  const jwWeight = totalInWeight - totalOutWeight;
-  const opening = operationalPartyOpening("jeweller",bill);
-  const closing = workflowRound(opening - jwWeight);
-  const jewellerMc = dmdMoneySum(lines.map(line=>line.mc||0));
-  const totalAmount = dmdMoneySum(lines.map(line=>line.total||0));
-  const taxableBase = dmdMoneySum([totalAmount,bill.addition||0,-Number(bill.discount||0)]);
-  const gst = dmdMoneyTerms([[taxableBase,bill.gstPct||0,.01]]);
-  const netTotal = dmdMoneySum([taxableBase,gst]);
-  const balance = dmdMoneySum([netTotal,-Number(bill.cashPayment||0)]);
-  return { totalInQty, totalOutQty, totalInWeight, totalOutWeight, jwWeight, opening, closing, totalAmount, jewellerMc, gst, netTotal, balance };
+  return bill.sharedFinancials || calculateJewellerWorkFinancials({ ...bill, lines: (bill.lines || []).map(normalizeJewellerWorkLine) },
+    operationalPartyOpening("jeweller", bill));
 }
 
 function cashWeightJewellerFinancials(record) {
-  const lines = (record.lines || []).map(normalizeCashWeightSmithLine);
-  const amount = dmdMoneySum(lines.map(line=>line.amount||0));
-  const weight = sumField(lines, "weight");
-  const netWeight = sumField(lines, "netWeight");
-  const opening = operationalPartyOpening("jeweller",record);
-  const closing = workflowRound(opening + (record.mode === "Receipt" ? netWeight : -netWeight));
-  return { amount, weight, netWeight, opening, closing };
+  return record.sharedFinancials || calculateCashWeightSmithFinancials({
+    ...record, lines: (record.lines || []).map(normalizeCashWeightSmithLine)
+  }, operationalPartyOpening("jeweller", record));
 }
 
 function smithWorkTotals(bill, totals) {
@@ -1555,7 +1516,7 @@ function smithWorkTotals(bill, totals) {
           <span>Net.Wt</span><input readonly value="${numericValue(totals.smWeight)}" />
         </div>
         ${smithTouchMatrix("Smith Touch /", totals.opening, totals.totalInWeight, totals.totalOutWeight, totals.closing, totals.totalAmt)}
-        <label class="smith-remarks"><span>Remarks</span><textarea data-smith-field="remarks">${bill.remarks}</textarea></label>
+        <label class="smith-remarks"><span>Remarks</span><textarea data-smith-field="remarks">${escapeHtml(bill.remarks)}</textarea></label>
       </div>
       <div class="smith-total-form">
         ${smithMoneyField("Stone Amt", totals.stoneAmt, "readonly")}
@@ -1583,7 +1544,7 @@ function cashWeightSmithTotals(record, totals) {
           <input readonly value="${numericValue(totals.netWeight)}" />
         </div>
         ${smithTouchMatrix("Smith Touch / Wastage", totals.opening, totals.netWeight, 0, totals.closing, totals.amount)}
-        <label class="smith-remarks"><span>Remarks</span><textarea data-cash-smith-field="remarks">${record.remarks}</textarea></label>
+        <label class="smith-remarks"><span>Remarks</span><textarea data-cash-smith-field="remarks">${escapeHtml(record.remarks)}</textarea></label>
       </div>
     </div>
   `;
@@ -1602,7 +1563,7 @@ function jewellerWorkTotals(bill, totals) {
           <span>OUT</span><input readonly value="${numericValue(totals.totalOutQty, 0)}" /><input readonly value="${numericValue(totals.totalOutWeight)}" />
         </div>
         ${smithTouchMatrix("Jeweller Touch", totals.opening, totals.totalInWeight, totals.totalOutWeight, totals.closing, totals.totalAmount)}
-        <label class="smith-remarks"><span>Remarks</span><textarea data-jeweller-field="remarks">${bill.remarks}</textarea></label>
+        <label class="smith-remarks"><span>Remarks</span><textarea data-jeweller-field="remarks">${escapeHtml(bill.remarks)}</textarea></label>
       </div>
       <div class="smith-total-form">
         ${smithMoneyField("Total Amount", totals.totalAmount, "readonly total")}
@@ -1629,7 +1590,7 @@ function cashWeightJewellerTotals(record, totals) {
           <input readonly value="${numericValue(totals.netWeight)}" />
         </div>
         ${smithTouchMatrix("Jeweller Touch / Wastage", totals.opening, totals.netWeight, 0, totals.closing, totals.amount)}
-        <label class="smith-remarks"><span>Remarks</span><textarea data-cash-jeweller-field="remarks">${record.remarks}</textarea></label>
+        <label class="smith-remarks"><span>Remarks</span><textarea data-cash-jeweller-field="remarks">${escapeHtml(record.remarks)}</textarea></label>
       </div>
     </div>
   `;

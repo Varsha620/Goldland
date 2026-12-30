@@ -27,7 +27,7 @@ function validMasters(data) {
   if (!data || Object.keys(data).length !== 6) return false;
   const keys = [["id", "customerCode"], ["staffId", "employeeId"], ["itemId"], ["accountId"]];
   return lists.every((list, index) => validList(data[list], keys[index])) &&
-    data.parties.every(({ type }) => ["Customer", "Supplier", "Smith", "Refiner"].includes(type)) &&
+    data.parties.every(({ type }) => ["Customer", "Supplier", "Smith", "Refiner", "Jeweller"].includes(type)) &&
     Object.entries(groups).every(([group, names]) => data[group] && Object.keys(data[group]).length === names.length &&
       names.every((name) => validList(data[group][name], ["id"])));
 }
@@ -59,21 +59,21 @@ export function createMasterRoutes({ auth, masters, origin }) {
     if (pathname !== "/api/pilot/masters" && pathname !== "/api/pilot/customers") return false;
     const token = readToken(req);
     const staff = auth.getStaff(token);
+    const customers = pathname === "/api/pilot/customers";
     if (!staff) reply(res, 401, { error: "Sign in to continue." });
-    else if (pathname === "/api/pilot/customers") {
-      if (req.method !== "GET") reply(res, 405, { error: "Method not allowed." });
-      else reply(res, 200, { customers: masters.read().data.parties.filter(({ type }) => type === "Customer").map(
+    else if (customers && req.method === "GET") {
+      reply(res, 200, { customers: masters.read().data.parties.filter(({ type }) => type === "Customer").map(
         ({ id, customerCode, name, type, phone, mobile, address }) => ({ id, customerCode, name, type, phone, mobile, address })) });
-    } else if (staff.role !== "admin") reply(res, 403, { error: "Administrator access is required." });
+    } else if (!customers && staff.role !== "admin") reply(res, 403, { error: "Administrator access is required." });
     else if (req.method === "GET") reply(res, 200, masters.read());
-    else if (req.method !== "PUT") {
-      res.setHeader("Allow", "GET, PUT");
+    else if (req.method !== (customers ? "POST" : "PUT")) {
+      res.setHeader("Allow", customers ? "GET, POST" : "GET, PUT");
       reply(res, 405, { error: "Method not allowed." });
     } else if (req.headers.origin !== origin) reply(res, 403, { error: "Request origin is invalid." });
     else {
       const size = Number(req.headers["content-length"]);
       if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json" ||
-          !Number.isSafeInteger(size) || size < 1 || size > 2_000_000) {
+          !Number.isSafeInteger(size) || size < 1 || size > (customers ? 8192 : 2_000_000)) {
         reply(res, 400, { error: "Invalid master request." });
         return true;
       }
@@ -82,9 +82,32 @@ export function createMasterRoutes({ auth, masters, origin }) {
         for await (const chunk of req) chunks.push(chunk);
         const body = Buffer.concat(chunks);
         if (body.length !== size) throw new TypeError("Invalid master request.");
-        const { revision, data } = JSON.parse(body);
-        if (auth.getStaff(token)?.role !== "admin") reply(res, 401, { error: "Sign in again." });
+        const input = JSON.parse(body);
+        if (auth.getStaff(token)?.username !== staff.username) reply(res, 401, { error: "Sign in again." });
+        else if (customers) {
+          const fields = ["customerCode", "name", "phone", "address", "place", "city", "state", "panGst"];
+          if (!input || Object.keys(input).some((key) => !fields.includes(key)) ||
+              fields.some((key) => typeof input[key] !== "string" || input[key].length > (key === "address" ? 500 : 120)) ||
+              !input.customerCode.trim() || !input.name.trim() || !input.phone.trim()) throw new TypeError("Invalid customer request.");
+          const { revision, data } = masters.read();
+          const code = input.customerCode.trim();
+          const index = data.parties.findIndex(({ id, customerCode }) =>
+            [id, customerCode].some((value) => String(value ?? "").trim().toUpperCase() === code.toUpperCase()));
+          if (index >= 0 && data.parties[index].type !== "Customer") {
+            reply(res, 409, { error: "That ID belongs to another party. Choose a new customer ID." });
+            return true;
+          }
+          const existing = data.parties[index];
+          const customer = { ...existing, ...input, id: existing?.id ?? code, customerCode: existing?.customerCode || code,
+            type: "Customer", mobile: input.phone, country: existing?.country || "INDIA", status: existing?.status || "Active" };
+          if (existing) data.parties[index] = customer;
+          else data.parties.unshift(customer);
+          const saved = masters.save({ revision, data, actor: staff.username });
+          if (saved) reply(res, 200, { customer });
+          else reply(res, 409, { error: "Another counter changed the masters. Refresh and try again." });
+        }
         else {
+          const { revision, data } = input;
           const saved = masters.save({ revision, data, actor: staff.username });
           if (saved) reply(res, 200, saved);
           else reply(res, 409, { error: "Another counter changed the masters. Refresh and try again." });

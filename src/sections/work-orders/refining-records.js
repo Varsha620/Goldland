@@ -8,25 +8,7 @@ function defaultRefineryIssueLine() {
 }
 
 function normalizeRefineryIssueLine(line = {}) {
-  const qty = Number(line.qty || line.nos || 0);
-  const gross = Number(line.gross || 0);
-  const stone = Number(line.stone || 0);
-  const net = Math.max(0, workflowRound(gross - stone));
-  const rate = Number(line.rate ?? activeGoldRate() ?? 0);
-  const amount = dmdMoneyTerms([[net,rate]]);
-  return {
-    id: line.id || crypto.randomUUID(),
-    barcode: line.barcode || "",
-    itemId: line.itemId || line.idCode || "",
-    itemName: line.itemName || "",
-    qty,
-    gross,
-    stone,
-    net,
-    rate,
-    amount,
-    active: line.active !== false
-  };
+  return normalizeRefineryIssueLineValues({ ...line, id: line.id || crypto.randomUUID(), rate: line.rate ?? activeGoldRate() });
 }
 
 function defaultRefineryIssue() {
@@ -39,7 +21,7 @@ function defaultRefineryIssue() {
     expectedTouch: 0,
     metalType: "Gold",
     refinerName: refiner,
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: "",
     lines: []
   });
@@ -56,21 +38,14 @@ function normalizeRefineryIssue(record = {}) {
     expectedTouch: Number(record.expectedTouch || 0),
     metalType: record.metalType || "Gold",
     refinerName: record.refinerName || refinerOptions()[0] || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: record.remark || "",
     lines: (record.lines || []).map(normalizeRefineryIssueLine)
   };
 }
 
 function refineryIssueFinancials(record = {}) {
-  const lines = (record.lines || []).map(normalizeRefineryIssueLine);
-  return {
-    qty: sumField(lines, "qty"),
-    gross: sumField(lines, "gross"),
-    stone: sumField(lines, "stone"),
-    issueWeight: sumField(lines, "net"),
-    issueAmount: dmdMoneySum(lines.map(line=>line.amount||0))
-  };
+  return refineryIssueFinancialsValues({ ...record, lines: (record.lines || []).map(normalizeRefineryIssueLine) });
 }
 
 function refineryPendingOptions() {
@@ -107,23 +82,7 @@ function defaultRefineryReturnLine(source = {}) {
 }
 
 function normalizeRefineryReturnLine(line = {}) {
-  const issuedWeight = Number(line.issuedWeight || 0);
-  const receivedWeight = Number(line.receivedWeight || 0);
-  const bottleStockWeight = Number(line.bottleStockWeight || 0);
-  const testWeight = Number(line.testWeight || 0);
-  const reissueWeight = Number(line.reissueWeight || 0);
-  const meltingLoss = Math.max(0, Number(line.meltingLoss ?? issuedWeight - receivedWeight - bottleStockWeight - reissueWeight));
-  return {
-    id: line.id || crypto.randomUUID(),
-    itemName: line.itemName || "",
-    issuedWeight,
-    meltingLoss,
-    receivedWeight,
-    bottleStockWeight,
-    testWeight,
-    reissueWeight,
-    active: line.active !== false
-  };
+  return normalizeRefineryReturnLineValues({ ...line, id: line.id || crypto.randomUUID() });
 }
 
 function defaultRefineryReturn() {
@@ -134,7 +93,7 @@ function defaultRefineryReturn() {
     date: new Date().toLocaleDateString("en-GB"),
     time: nowTime(),
     pendingIssueId: issue?.id || "",
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: "",
     lines: issue ? issue.lines.map(defaultRefineryReturnLine) : []
   });
@@ -151,22 +110,14 @@ function normalizeRefineryReturn(record = {}) {
     date: record.date || new Date().toLocaleDateString("en-GB"),
     time: record.time || nowTime(),
     pendingIssueId: record.pendingIssueId || issue?.id || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: record.remark || "",
     lines: sourceLines.map(normalizeRefineryReturnLine)
   };
 }
 
 function refineryReturnFinancials(record = {}) {
-  const lines = (record.lines || []).map(normalizeRefineryReturnLine);
-  return {
-    issuedWeight: sumField(lines, "issuedWeight"),
-    meltingLoss: sumField(lines, "meltingLoss"),
-    receivedWeight: sumField(lines, "receivedWeight"),
-    bottleStockWeight: sumField(lines, "bottleStockWeight"),
-    testWeight: sumField(lines, "testWeight"),
-    reissueWeight: sumField(lines, "reissueWeight")
-  };
+  return refineryReturnFinancialsValues({ ...record, lines: (record.lines || []).map(normalizeRefineryReturnLine) });
 }
 
 function defaultRefineryFinalLine(source = {}) {
@@ -182,25 +133,7 @@ function defaultRefineryFinalLine(source = {}) {
 }
 
 function normalizeRefineryFinalLine(line = {}) {
-  const receivedWeight = Number(line.receivedWeight || 0);
-  const acidingLoss = Number(line.acidingLoss || 0);
-  const testWeight = Math.max(0, Number(line.testWeight ?? receivedWeight - acidingLoss));
-  const touch = Number(line.touch || 0);
-  const bottleStockWeight = Number(line.bottleStockWeight || 0);
-  const rate = Number(line.rate ?? activeGoldRate() ?? 0);
-  const amount = dmdMoneyTerms([[testWeight,rate]]);
-  return {
-    id: line.id || crypto.randomUUID(),
-    itemName: line.itemName || "",
-    receivedWeight,
-    acidingLoss,
-    testWeight,
-    touch,
-    bottleStockWeight,
-    rate,
-    amount,
-    active: line.active !== false
-  };
+  return normalizeRefineryFinalLineValues({ ...line, id: line.id || crypto.randomUUID(), rate: line.rate ?? activeGoldRate() });
 }
 
 function defaultRefineryFinalReturn() {
@@ -214,7 +147,7 @@ function defaultRefineryFinalReturn() {
     pendingIssueId: issue?.id || returnRecord?.pendingIssueId || "",
     expectedTouch: issue?.expectedTouch || 0,
     diffTouch: 0,
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: "",
     refinerCharge: 0,
     addition: 0,
@@ -242,7 +175,7 @@ function normalizeRefineryFinalReturn(record = {}) {
     pendingIssueId: record.pendingIssueId || issue?.id || "",
     expectedTouch,
     diffTouch: workflowRound(expectedTouch - avgTouch),
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: record.remark || "",
     refinerCharge: Number(record.refinerCharge || 0),
     addition: Number(record.addition || 0),
@@ -253,20 +186,7 @@ function normalizeRefineryFinalReturn(record = {}) {
 }
 
 function refineryFinalFinancials(record = {}) {
-  const lines = (record.lines || []).map(normalizeRefineryFinalLine);
-  const refinedAmount = dmdMoneySum(lines.map(line=>line.amount||0));
-  const total = dmdMoneySum([refinedAmount,record.refinerCharge||0,record.addition||0,-Number(record.discount||0)]);
-  const cashPaid = Number(record.cashPaid || 0);
-  return {
-    receivedWeight: sumField(lines, "receivedWeight"),
-    acidingLoss: sumField(lines, "acidingLoss"),
-    testWeight: sumField(lines, "testWeight"),
-    bottleStockWeight: sumField(lines, "bottleStockWeight"),
-    refinedAmount,
-    total,
-    cashPaid,
-    balance: dmdMoneySum([total,-cashPaid])
-  };
+  return refineryFinalFinancialsValues({ ...record, lines: (record.lines || []).map(normalizeRefineryFinalLine) });
 }
 
 function defaultMeltingIssueLine() {
@@ -279,25 +199,7 @@ function defaultMeltingIssueLine() {
 }
 
 function normalizeMeltingIssueLine(line = {}) {
-  const qty = Number(line.qty || line.nos || 0);
-  const gross = Number(line.gross || 0);
-  const stone = Number(line.stone || line.stoneWeight || 0);
-  const net = Math.max(0, workflowRound(gross - stone));
-  const rate = Number(line.rate ?? activeGoldRate() ?? 0);
-  const amount = dmdMoneyTerms([[net,rate]]);
-  return {
-    id: line.id || crypto.randomUUID(),
-    barcode: line.barcode || "",
-    itemId: line.itemId || "",
-    itemName: line.itemName || "",
-    qty,
-    gross,
-    stone,
-    net,
-    rate,
-    amount,
-    active: line.active !== false
-  };
+  return normalizeMeltingIssueLineValues({ ...line, id: line.id || crypto.randomUUID(), rate: line.rate ?? activeGoldRate() });
 }
 
 function defaultMeltingIssue() {
@@ -308,7 +210,7 @@ function defaultMeltingIssue() {
     time: nowTime(),
     issueType: "Melting",
     refinerName: refinerOptions()[0] || "",
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     lines: []
   });
 }
@@ -323,7 +225,7 @@ function normalizeMeltingIssue(record = {}) {
     time: record.time || nowTime(),
     issueType: record.issueType || "Melting",
     refinerName: record.refinerName || refinerOptions()[0] || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     lines: (record.lines || []).map(normalizeMeltingIssueLine)
   };
 }
@@ -339,8 +241,11 @@ function meltingIssueFinancials(record = {}) {
   };
 }
 
-function meltingPendingOptions() {
-  return (state?.meltingIssues || []).map((issue) => ({
+function meltingPendingOptions(selected = "") {
+  const closed = new Set((state?.meltingReturns || []).map(({ pendingIssueId }) => pendingIssueId));
+  return (state?.meltingIssues || []).filter((issue) =>
+    !sharedWorkspace || issue.id === selected || (!closed.has(issue.id) && !closed.has(issue.entryNo))
+  ).map((issue) => ({
     id: issue.id,
     label: `${issue.entryNo}${issue.refinerName ? ` - ${issue.refinerName}` : ""}`
   }));
@@ -364,38 +269,18 @@ function defaultMeltingReturnLine(source = {}) {
 }
 
 function normalizeMeltingReturnLine(line = {}) {
-  const issuedWeight = Number(line.issuedWeight || 0);
-  const meltingLoss = Number(line.meltingLoss || 0);
-  const testWeight = Number(line.testWeight || 0);
-  const receivedWeight = Math.max(0, Number(line.receivedWeight ?? issuedWeight - meltingLoss));
-  const touch = Number(line.touch || 0);
-  const rate = Number(line.rate ?? activeGoldRate() ?? 0);
-  const bottleStockWeight = Number(line.bottleStockWeight || 0);
-  const amount = dmdMoneyTerms([[receivedWeight,rate]]);
-  return {
-    id: line.id || crypto.randomUUID(),
-    itemName: line.itemName || "",
-    issuedWeight,
-    meltingLoss,
-    testWeight,
-    receivedWeight,
-    touch,
-    rate,
-    bottleStockWeight,
-    amount,
-    active: line.active !== false
-  };
+  return normalizeMeltingReturnLineValues({ ...line, id: line.id || crypto.randomUUID(), rate: line.rate ?? activeGoldRate() });
 }
 
 function defaultMeltingReturn() {
-  const issue = (state?.meltingIssues || [])[0];
+  const issue = sharedWorkspace ? selectedMeltingIssue(meltingPendingOptions()[0]?.id) : (state?.meltingIssues || [])[0];
   return normalizeMeltingReturn({
     entryNo: `MR${String(((state?.meltingReturns || []).length || 0) + 1).padStart(5, "0")}`,
     refNo: "",
     date: new Date().toLocaleDateString("en-GB"),
     time: nowTime(),
     pendingIssueId: issue?.id || "",
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: "",
     refinerCharge: 0,
     addition: 0,
@@ -416,7 +301,7 @@ function normalizeMeltingReturn(record = {}) {
     date: record.date || new Date().toLocaleDateString("en-GB"),
     time: record.time || nowTime(),
     pendingIssueId: record.pendingIssueId || issue?.id || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remark: record.remark || "",
     refinerCharge: Number(record.refinerCharge || 0),
     addition: Number(record.addition || 0),
@@ -427,20 +312,6 @@ function normalizeMeltingReturn(record = {}) {
 }
 
 function meltingReturnFinancials(record = {}) {
-  const lines = (record.lines || []).map(normalizeMeltingReturnLine);
-  const amount = dmdMoneySum(lines.map(line=>line.amount||0));
-  const total = dmdMoneySum([amount,record.refinerCharge||0,record.addition||0,-Number(record.discount||0)]);
-  const cashPaid = Number(record.cashPaid || 0);
-  return {
-    issuedWeight: sumField(lines, "issuedWeight"),
-    meltingLoss: sumField(lines, "meltingLoss"),
-    testWeight: sumField(lines, "testWeight"),
-    receivedWeight: sumField(lines, "receivedWeight"),
-    bottleStockWeight: sumField(lines, "bottleStockWeight"),
-    amount,
-    total,
-    cashPaid,
-    balance: dmdMoneySum([total,-cashPaid])
-  };
+  return meltingReturnFinancialsValues({ ...record, lines: (record.lines || []).map(normalizeMeltingReturnLine) });
 }
 

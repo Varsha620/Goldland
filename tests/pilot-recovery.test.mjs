@@ -30,6 +30,8 @@ test("encrypted pilot recovery preserves sales, stock and staff accounts and cle
     const posted = sales.postSale({ id: "invoice-1", barcodes: ["TAG-SOLD"], postedBy: "counter1" });
     sales.postSale({ id: "invoice-2", barcodes: ["TAG-RETURNED"], postedBy: "counter1" });
     const reversed = sales.reverseSale({ id: "invoice-2", reversedBy: "manager", reason: "Rehearsal correction" });
+    const lock = sales.setDayLock({ command: "lock", from: "2026-12-22", to: "2026-12-23" }, "manager");
+    const ledger = sales.listLedgerRows();
 
     await createRecoveryKey(keyFile);
     await createRecoveryKey(wrongKey);
@@ -57,6 +59,8 @@ test("encrypted pilot recovery preserves sales, stock and staff accounts and cle
       assert.deepEqual(restoredSales.getSale(posted.id), posted);
       assert.deepEqual(restoredSales.getStockIntake(intake.id), intake);
       assert.deepEqual(restoredSales.getSale(reversed.id), reversed);
+      assert.deepEqual(restoredSales.getDayLock(), lock);
+      assert.deepEqual(restoredSales.listLedgerRows(), ledger);
       assert.equal(restoredSales.getTag("TAG-SOLD").available, false);
       assert.equal(restoredSales.getTag("TAG-RETURNED").available, true);
       assert.equal(restoredStaff.getStaff(session), null);

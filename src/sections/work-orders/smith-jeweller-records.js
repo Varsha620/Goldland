@@ -18,35 +18,7 @@ function defaultSmithWorkLine() {
 }
 
 function normalizeSmithWorkLine(item = {}) {
-  const gross = Number(item.gross || 0);
-  const stone = Number(item.stone || 0);
-  const mudLess = Number(item.mudLess || 0);
-  const smWeight = Number(item.smWeight ?? Math.max(0, gross - stone - mudLess));
-  const mcGram = Number(item.mcGram || 0);
-  const mc = dmdMoneyTerms([[smWeight,mcGram]]);
-  const hmc = Number(item.hmc || 0);
-  const stoneCharge = Number(item.stoneCharge || item.stnCharge || 0);
-  const rate = Number(item.rate ?? activeGoldRate() ?? 0);
-  const total = dmdMoneyTerms([[smWeight,rate],[stoneCharge],[mc],[hmc]]);
-  return {
-    id: item.id || crypto.randomUUID(),
-    barcode: item.barcode || "",
-    itemName: item.itemName || item.item || "",
-    mode: item.mode || "IN",
-    qty: Number(item.qty || item.nos || 0),
-    gross,
-    stone,
-    touch: Number(item.touch || 0),
-    wastage: Number(item.wastage || 0),
-    smWeight,
-    stoneCharge,
-    mcGram,
-    mc,
-    hmc,
-    rate,
-    mudLess,
-    total
-  };
+  return normalizeSmithWorkLineValues({ ...item, id: item.id || crypto.randomUUID(), rate: item.rate ?? activeGoldRate() });
 }
 
 function defaultSmithWorkOrder() {
@@ -114,21 +86,7 @@ function defaultCashWeightSmithLine() {
 }
 
 function normalizeCashWeightSmithLine(item = {}) {
-  const amount = Number(item.amount || 0);
-  const rate = Number(item.rate ?? activeGoldRate() ?? 0);
-  const weight = Number(item.weight ?? (rate ? amount / rate : 0));
-  const touch = Number(item.touch ?? 99.5);
-  const convert = Number(item.convert ?? 100);
-  const netWeight = workflowRound(convert ? weight * touch / convert : 0);
-  return {
-    id: item.id || crypto.randomUUID(),
-    amount,
-    rate,
-    weight,
-    touch,
-    convert,
-    netWeight
-  };
+  return normalizeCashWeightSmithLineValues({ ...item, id: item.id || crypto.randomUUID(), rate: item.rate ?? activeGoldRate() });
 }
 
 function defaultCashWeightSmith() {
@@ -194,46 +152,7 @@ function defaultJewellerWorkLine() {
 }
 
 function normalizeJewellerWorkLine(item = {}) {
-  const gross = Number(item.gross || 0);
-  const stone = Number(item.stone || 0);
-  const mudLess = Number(item.mudLess || 0);
-  const jwWeight = Number(item.jwWeight ?? Math.max(0, gross - stone - mudLess));
-  const mcGram = Number(item.mcGram || 0);
-  const vaPercent = Number(item.vaPercent || item.va || 0);
-  const rate = Number(item.rate ?? activeGoldRate() ?? 0);
-  const stoneCharge = Number(item.stoneCharge || item.stnCharge || 0);
-  const mc = dmdMoneyTerms([[jwWeight,mcGram],[jwWeight,vaPercent,.01,rate]]);
-  const hmc = Number(item.hmc || 0);
-  const pureWeight = Number(item.pureWeight ?? (jwWeight * Number(item.touch || 0) / 100));
-  const total = dmdMoneyTerms([[jwWeight,rate],[stoneCharge],[mc],[hmc]]);
-  return {
-    id: item.id || crypto.randomUUID(),
-    barcode: item.barcode || "",
-    itemName: item.itemName || item.item || "",
-    mode: item.mode || "OUT",
-    qty: Number(item.qty || item.nos || 0),
-    gross,
-    stone,
-    touch: Number(item.touch || 0),
-    wastage: Number(item.wastage || 0),
-    jwWeight,
-    stoneCharge,
-    mcGram,
-    vaPercent,
-    mc,
-    hmc,
-    rate,
-    mudLess,
-    pureWeight,
-    total,
-    net: Number(item.net ?? jwWeight),
-    iCode: item.iCode || "",
-    itemId: item.itemId || "",
-    barSlno: item.barSlno || "",
-    gType: item.gType || "",
-    iType: item.iType || "",
-    description: item.description || item.descri || ""
-  };
+  return normalizeJewellerWorkLineValues({ ...item, id: item.id || crypto.randomUUID(), rate: item.rate ?? activeGoldRate() });
 }
 
 function defaultJewellerWorkOrder() {

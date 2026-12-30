@@ -204,7 +204,6 @@ function returnRowScoped(line, index, scope) {
 function purchaseEntryRow(line) {
   return [
     selectCell("item", line.item || "", ["", "OG", "GLD", "DMD", "SLV"]),
-    ...(sharedWorkspace ? [editCell("barcode", escapeHtml(line.barcode || ""))] : []),
     editCell("itemName", line.itemName || ""),
     editCell("qty", numericValue(line.qty, 0), "decimal"),
     editCell("gross", numericValue(line.gross), "decimal"),
@@ -226,7 +225,7 @@ function purchaseEntryRow(line) {
 }
 
 function purchaseRow(line, index) {
-  return [deleteLineButton("exchange", line.id, "purchase"), index + 1, ...(sharedWorkspace ? [escapeHtml(line.barcode)] : []), line.itemName, line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), line.taxPct, money(line.tax), money(line.amount || line.itemTotal)];
+  return [deleteLineButton("exchange", line.id, "purchase"), index + 1, escapeHtml(line.itemName), line.qty, grams(line.gross), grams(line.stone), grams(line.mudLess), line.lessPct, grams(line.lessWeight), line.touchPct, grams(line.touchLess), grams(line.net), money(line.stoneCharge), line.ratePct || line.rateLessPct || 0, money(line.rate), line.taxPct, money(line.tax), money(line.amount || line.itemTotal)];
 }
 
 function purchaseReturnEntryRow(line) {
@@ -542,7 +541,10 @@ function purchaseBill() {
 
 function salesOrderBill() {
   state.salesOrders ||= [];
-  if (!state.salesOrders.length) state.salesOrders.push(normalizeBill(structuredClone(seed.salesOrders[0])));
+  if (!state.salesOrders.length) state.salesOrders.push(normalizeBill(sharedWorkspace ? {
+    id: crypto.randomUUID(), entryNo: String(Date.now()).slice(-6), date: new Date().toLocaleDateString("en-GB"),
+    type: "Sales Order", sharedOrder: true, sections: { sales: [], exchange: [], return: [] }
+  } : structuredClone(seed.salesOrders[0])));
   return state.salesOrders[0];
 }
 
@@ -743,12 +745,12 @@ function salesOrderTotals(order) {
       <div class="adjustments">
         ${readout("Quotation Return", money(financials.returnTotal))}
         ${readout("Quotation Exchange", money(financials.exchangeTotal))}
-        <label class="readout editable-readout"><span>Due Date</span><span class="field-pair"><input value="0" /><input type="date" value="${toDateInputValue(order.dueDate)}" /></span></label>
+        <label class="readout editable-readout"><span>Due Date</span><span class="field-pair"><input value="0" /><input data-header-field="dueDate" type="date" value="${toDateInputValue(order.dueDate)}" /></span></label>
       </div>
       <div class="adjustments">
         ${cardReadout(money(order.adjustments?.card || 0), "order")}
         ${readout("Original Advance", money(order.paymentBreakup?.cash || 0))}
-        ${readout("Available Advance", money(advance))}
+        ${readout("Available Advance", money(advanceSummary.balance))}
       </div>
       <div class="adjustments">
         <label class="readout editable-readout"><span>Tax%</span><span class="field-pair"><input value="${numericValue(order.line?.taxPct || 0, 2)}" /><input value="${moneyValue(financials.taxTotal)}" readonly /></span></label>

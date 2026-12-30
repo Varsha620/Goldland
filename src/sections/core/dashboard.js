@@ -1,4 +1,5 @@
 function dashboard() {
+  if (sharedWorkspace) return sharedDashboard();
   const t = totals();
   const lowStock = state.stock.filter((item) => item.status !== "Ready").length;
   const pendingWork = operationalPendingCount();
@@ -35,5 +36,24 @@ function dashboard() {
       </div>
     </section>
   `;
+}
+
+function sharedDashboard() {
+  const available = sharedStock.filter((item) => item.status === "Available");
+  return `<section class="grid overview">
+    ${metric("Today sales", "—", "See Sales report")}
+    ${metric("Purchases", "—", "See Purchase report")}
+    ${metric("Cash position", "—", "See Cash Book")}
+    ${metric("Gold stock", "—", "See Stock Register")}
+    ${metric("Scheme dues", "—", "See Scheme Members Balance")}
+    ${metric("Receivable", "—", "See Customer Receivable")}
+    ${metric("Pending work", "—", "See Work Orders")}
+    ${metric("Active staffs", "—", "See Employees")}
+  </section><section class="split">
+    <div class="panel"><div class="panel-head"><h2>Business Snapshot</h2></div>
+    ${table(["Area", "Status", "Value", "Next Step"], [["Stock", "Available", available.length, "Open Stock Register"]])}</div>
+    <div class="panel"><div class="panel-head"><h2>Staff Performance</h2></div>
+    ${table(["Staff ID", "Name", "Bills", "Sales"], [])}</div>
+  </section>`;
 }
 

@@ -21,6 +21,8 @@ test("local server serves only public application assets", { timeout: 10000 }, a
       ["/index.html", "text/html"],
       ["/src/app.js?version=1", "text/javascript"],
       ["/src/shared/invoice-calculations.js", "text/javascript"],
+      ["/src/shared/voucher-calculations.js", "text/javascript"],
+      ["/src/shared/scheme-calculations.js", "text/javascript"],
       ["/src/shared/invoice-copy.js", "text/javascript"],
       ["/src/styles.css", "text/css"],
       ["/src/barcode.css", "text/css"]

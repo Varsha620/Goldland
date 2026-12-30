@@ -11,12 +11,64 @@ function utilitiesScreen() {
     "Data Integrity Check": "Reconcile stock, bills, ledgers, payments and transfers without silently changing data.",
     "Print Setup": "Configure printer, paper size, invoice layout and test printing."
   };
-  return `<section class="utilities-page"><header class="utilities-hero"><div><p class="eyebrow">Owner &amp; software tools</p><h2>${escapeHtml(utilityView)}</h2><p>${escapeHtml(descriptions[utilityView] || "Technical utility workspace")}</p></div><span>Admin only</span></header><div class="utility-workspace">${utilityStatusCard(utilityView, descriptions[utilityView] || "Technical utility workspace")}</div></section>`;
+  const backupActions = sharedWorkspace && utilityView === "Backup & Restore" ?
+    `<div><button class="secondary" data-recovery-command="backup" ${sharedRecoveryConfigured ? "" : "disabled"}>Create Backup</button>
+      <button class="secondary" data-recovery-command="restore" ${sharedRecoveryConfigured ? "" : "disabled"}>Restore Copy</button></div>` : undefined;
+  let status = backupActions && !sharedRecoveryConfigured ? "Office configuration required" : "Ready";
+  let results = "";
+  let actions = backupActions;
+  if (sharedWorkspace && sharedStaff?.role === "admin" && utilityView === "System Diagnostics") {
+    const checks = sharedDiagnostics;
+    status = !checks ? "Awaiting shared diagnostics" :
+      checks.integrity && !checks.missingReferences && !checks.invalidTotals && !checks.duplicateBarcodes ? "Checks passed" : "Review required";
+    actions = "";
+    if (checks) results = table(["Check", "Result"], [
+      ["SQLite storage integrity", checks.integrity ? "Passed" : "Review required"],
+      ["Missing references", checks.missingReferences], ["Unbalanced journals", checks.invalidTotals],
+      ["Duplicate barcodes", checks.duplicateBarcodes],
+      ["Sales", checks.sales], ["Purchase invoices", checks.purchases],
+      ["Stock tags", checks.stockTags], ["Journals", checks.journals]
+    ]);
+  } else if (sharedWorkspace && sharedStaff?.role === "admin" && utilityView === "Audit & Event Logs") {
+    status = sharedAuditEvents ? "Recent shared events" : "Awaiting shared events";
+    actions = "";
+    if (sharedAuditEvents) results = table(["Timestamp (UTC)", "User", "Event", "Reference"],
+      sharedAuditEvents.map(({ at, actor, action, reference }) => [at, actor, action, reference].map(escapeHtml)));
+  } else if (sharedWorkspace && sharedStaff?.role === "admin" && utilityView === "Data Integrity Check") {
+    const check = sharedReconciliation;
+    status = !check ? "Awaiting shared reconciliation" : check.exceptions.length ? "Review required" : "Checks passed";
+    actions = "";
+    if (check) results = integrityResults(check);
+  } else if (sharedWorkspace && sharedStaff?.role === "admin" && utilityView === "Print Setup") {
+    actions = '<a href="/api/pilot/test-print" target="_blank" rel="noopener">Open Test Print</a>';
+    results = '<p class="soft-note">Open the test copy and select Print customer copy. In the browser print dialog, choose the printer and check the paper size, orientation, and scale against the preview.</p>';
+  }
+  return `<section class="utilities-page"><header class="utilities-hero"><div><p class="eyebrow">Owner &amp; software tools</p><h2>${escapeHtml(utilityView)}</h2><p>${escapeHtml(descriptions[utilityView] || "Technical utility workspace")}</p></div><span>Admin only</span></header><div class="utility-workspace">${utilityStatusCard(utilityView, descriptions[utilityView] || "Technical utility workspace", status, actions)}${results}</div></section>`;
+}
+
+function integrityResults({ sales, paymentTotalsPaise, purchases, purchaseReturns, stock, journalBalances, exceptions }) {
+  const totals = table(["Document", "Posted", "Reversed", "Invoiced", "Paid / Received", "Balance Due", "Refund Due"], [
+    ["Sales", sales.posted, sales.reversed, ...[sales.invoicedPaise, sales.receivedPaise, sales.duePaise, sales.refundDuePaise].map((value) => money(value / 100))],
+    ...[["Purchases", purchases], ["Purchase returns", purchaseReturns]].map(([name, row]) =>
+      [name, row.posted, row.reversed, ...[row.invoicedPaise, row.paidPaise, row.balancePaise].map((value) => money(value / 100)), "—"])
+  ]);
+  const paymentLabels = { cash: "Cash", gpay: "Google Pay", card: "Card", bank: "Bank", other: "Other" };
+  return totals + table(["Sales payment mode", "Received"], Object.entries(paymentTotalsPaise)
+    .map(([mode, amount]) => [paymentLabels[mode], money(amount / 100)])) +
+    table(["Stock custody", "Tags", "Net weight (g)"], [
+      ["Total", stock.tags, stock.netUnits], ["Available", stock.availableTags, stock.availableNetUnits],
+      ["Sold", stock.soldTags, stock.soldNetUnits], ["Pending work", stock.pendingWorkTags, stock.pendingWorkNetUnits],
+      ["Removed", stock.removedTags, stock.removedNetUnits]
+    ].map(([name, count, units]) => [name, count, (units / 10000).toFixed(4)])) +
+    table(["Ledger account", "Balance"], journalBalances.map(({ account, balancePaise }) =>
+      [escapeHtml(account), money(balancePaise / 100)])) +
+    (exceptions.length ? table(["Source record", "Exception"], exceptions.map(({ source, issue }) =>
+      [escapeHtml(source), escapeHtml(issue)])) : "");
 }
 
 function dayLockScreen() {
   const lock = state.utilities?.dayLock || {}, users = (state.staffs || []).filter((staff) => staff.status !== "Inactive"), selectedUser = dayLockDraft.user || users[0]?.name || "Goldland";
-  if (!utilityAdminAuthenticated) return `<section class="utilities-page day-lock-page"><header class="utilities-hero"><div><p class="eyebrow">Protected utility</p><h2>Day Lock</h2><p>Authenticate as owner or administrator before changing transaction locks.</p></div><span>Admin only</span></header><form class="utility-login-card" data-day-lock-login><div class="utility-login-title"><h3>Login</h3><span>×</span></div><label><span>Enter User ID</span><input name="userId" autocomplete="username" autofocus required /></label><label><span>Enter Password</span><input name="password" type="password" autocomplete="current-password" required /></label><footer><button class="primary">Continue</button></footer></form></section>`;
+  if (!utilityAdminAuthenticated && !(sharedWorkspace && sharedStaff?.role === "admin")) return `<section class="utilities-page day-lock-page"><header class="utilities-hero"><div><p class="eyebrow">Protected utility</p><h2>Day Lock</h2><p>Authenticate as owner or administrator before changing transaction locks.</p></div><span>Admin only</span></header><form class="utility-login-card" data-day-lock-login><div class="utility-login-title"><h3>Login</h3><span>×</span></div><label><span>Enter User ID</span><input name="userId" autocomplete="username" autofocus required /></label><label><span>Enter Password</span><input name="password" type="password" autocomplete="current-password" required /></label><footer><button class="primary">Continue</button></footer></form></section>`;
   const status = lock.locked ? `Transactions from ${displaySalesDate(lock.from)} to ${displaySalesDate(lock.to)} are locked` : "No transaction dates are currently locked";
   return `<section class="utilities-page day-lock-page"><header class="utilities-hero"><div><p class="eyebrow">Protected utility</p><h2>Day Lock</h2><p>Prevent changes to completed accounting days.</p></div><span class="${lock.locked ? "locked" : "ready"}">${lock.locked ? "Locked" : "Open"}</span></header><form class="day-lock-card" data-day-lock-form><div class="day-lock-status ${lock.locked ? "locked" : ""}"><strong>${escapeHtml(status)}</strong>${lock.locked ? `<small>Locked by ${escapeHtml(lock.user || "Administrator")} · ${escapeHtml(lock.lockedAt || "")}</small>` : ""}</div><div class="day-lock-fields"><span>Date</span><input name="from" type="date" value="${escapeHtml(dayLockDraft.from)}" ${lock.locked ? "disabled" : ""}/><input name="to" type="date" value="${escapeHtml(dayLockDraft.to)}" ${lock.locked ? "disabled" : ""}/><span>User</span><select name="user" ${lock.locked ? "disabled" : ""}>${users.map((staff) => `<option ${staff.name === selectedUser ? "selected" : ""}>${escapeHtml(staff.name)}</option>`).join("") || `<option>Goldland</option>`}</select></div><footer><button type="button" class="secondary" data-day-lock-command="unlock" ${lock.locked ? "" : "disabled"}>Unlock</button><button type="button" class="primary" data-day-lock-command="lock" ${lock.locked ? "disabled" : ""}>Lock</button><button type="button" class="danger" data-day-lock-command="close">Close</button></footer></form></section>`;
 }
@@ -40,6 +92,7 @@ function visibleTransactionDate() {
 }
 
 function blockedByDayLock(action) {
+  if (sharedWorkspace) return false;
   if (!state.utilities?.dayLock?.locked || !/(save|update|delete|post|repost|close-order|remove-discount)/i.test(action || "")) return false;
   const date = visibleTransactionDate();
   if (!date || !isTransactionDateLocked(date)) return false;
@@ -76,7 +129,7 @@ function barcodeMovementData(barcode = "") {
 }
 
 function barcodeCurrentInventory(location = "") {
-  const movements = barcodeMovementData(), balances = new Map();
+  const movements = sharedWorkspace ? [] : barcodeMovementData(), balances = new Map();
   movements.forEach((row) => {
     if (location && row.location !== location) return;
     const current = balances.get(row.barcode) || { barcode: row.barcode, itemName: row.itemName, nos: 0, gross: row.gross, stone: row.stone, net: row.net, location: row.location };
@@ -88,8 +141,40 @@ function barcodeCurrentInventory(location = "") {
   return [...balances.values()].filter((row) => row.nos > 0).sort((a, b) => a.barcode.localeCompare(b.barcode));
 }
 
+let sharedBarcodeCheck = null;
+
+async function lookupSharedBarcodeCheck(value) {
+  barcodeCheckingQuery = value;
+  const code = value.trim().toUpperCase();
+  const lookup = { code, movements: [], status: "Checking…" };
+  sharedBarcodeCheck = lookup;
+  if (code) {
+    try {
+      const { history } = await sharedRequest(`/api/pilot/stock-history?barcode=${encodeURIComponent(code)}`);
+      const { stock } = await sharedRequest("/api/pilot/stock-register");
+      const item = stock.find((row) => row.barcode === code);
+      lookup.status = item ? item.status || "In Stock" : "Not Found";
+      lookup.movements = history.map((event) => ({ entryNo: event.id,
+        date: new Date(event.at).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" }),
+        transactionType: event.kind, location: event.after.location || event.to || "" }));
+    } catch (error) {
+      lookup.status = error.status === 404 ? "Not Found" : error.message;
+    }
+  }
+  if (sharedBarcodeCheck === lookup && active === "Utilities" && utilityView === "Barcode Checking") {
+    const field = document.querySelector("[data-barcode-checking-input]");
+    if (document.activeElement === field) renderAndFocus("[data-barcode-checking-input]");
+    else render();
+  }
+}
+
 function barcodeCheckingScreen() {
-  const query = barcodeCheckingQuery.trim().toUpperCase(), movements = query ? barcodeMovementData(query) : [], latest = movements[movements.length - 1], status = !query ? "Enter a barcode" : !latest ? "Not Found" : latest.direction === "OUT" ? "Sold Out" : "In Stock";
+  const query = barcodeCheckingQuery.trim().toUpperCase();
+  const lookup = sharedBarcodeCheck?.code === query ? sharedBarcodeCheck : null;
+  const movements = !query ? [] : sharedWorkspace ? lookup?.movements || [] : barcodeMovementData(query);
+  const latest = movements.at(-1);
+  const status = !query ? "Enter a barcode" : sharedWorkspace ? lookup?.status || "Checking…" :
+    !latest ? "Not Found" : latest.direction === "OUT" ? "Sold Out" : "In Stock";
   return `<section class="utilities-page barcode-checking-page"><header class="utilities-hero"><div><p class="eyebrow">Stock trace</p><h2>Barcode Checking</h2><p>Trace every movement and confirm the current status of a barcode.</p></div><span>${escapeHtml(status)}</span></header><div class="barcode-checking-form"><label><span>Barcode</span><input data-barcode-checking-input value="${escapeHtml(barcodeCheckingQuery)}" autofocus placeholder="Enter barcode" /></label><div class="barcode-check-status"><span>Status</span><strong class="${status === "Sold Out" || status === "Not Found" ? "warning" : ""}">${escapeHtml(status)}</strong></div></div><div class="barcode-checking-grid"><table><thead><tr><th></th><th>EntryNo</th><th>Date</th><th>Transaction Type</th><th>Location</th></tr></thead><tbody>${movements.length ? movements.map((row, index) => `<tr class="${index === movements.length - 1 ? "current" : ""}"><td>${index === movements.length - 1 ? "▶" : ""}</td><td>${escapeHtml(row.entryNo)}</td><td>${escapeHtml(displaySalesDate(row.date))}</td><td>${escapeHtml(row.transactionType)}</td><td>${escapeHtml(row.location)}</td></tr>`).join("") : `<tr><td colspan="5">${query ? "No movement history found" : "Enter a barcode to view its history"}</td></tr>`}</tbody></table></div></section>`;
 }
 
@@ -102,7 +187,7 @@ function barcodeVerificationScreen() {
 function barcodeVerificationAttach() {
   const barcode = String(barcodeVerification.input || "").trim().toUpperCase();
   if (!barcode) { toast("Enter a barcode."); return; }
-  const duplicate = barcodeVerification.entered.some((row) => row.barcode === barcode), inventory = barcodeCurrentInventory(), stockItem = inventory.find((row) => row.barcode === barcode), known = barcodeMovementData(barcode).length > 0;
+  const duplicate = barcodeVerification.entered.some((row) => row.barcode === barcode), inventory = barcodeCurrentInventory(), stockItem = inventory.find((row) => row.barcode === barcode), known = sharedWorkspace ? state.stock.some((item) => item.barcode === barcode) : barcodeMovementData(barcode).length > 0;
   const row = { barcode, status: duplicate ? "Duplicate" : stockItem ? "In Stock" : known ? "Not in current stock" : "Unknown" };
   if (!barcodeVerification.appendBarcodes) barcodeVerification.entered = [];
   barcodeVerification.entered.push(row); barcodeVerification.input = "";
@@ -120,10 +205,20 @@ function barcodeVerificationVerify() {
   render();
 }
 
-function handleBarcodeVerificationCommand(command) {
+async function handleBarcodeVerificationCommand(command) {
   if (command === "attach") return barcodeVerificationAttach();
   if (command === "show") {
     const location = document.querySelector("[data-barcode-verification-location]")?.value || barcodeVerification.location || "";
+    if (sharedWorkspace) {
+      try {
+        const { stock } = await sharedRequest("/api/pilot/stock-register");
+        if (active !== "Utilities" || utilityView !== "Barcode Verification") return;
+        state.stock = sharedStock = stock;
+      } catch (error) {
+        toast(error.message);
+        return;
+      }
+    }
     barcodeVerification.location = location;
     const stock = barcodeCurrentInventory(location).map((row) => ({ ...row, status: "Expected" }));
     barcodeVerification.expected = barcodeVerification.appendExpected ? [...new Map([...barcodeVerification.expected, ...stock].map((row) => [row.barcode, row])).values()] : stock;

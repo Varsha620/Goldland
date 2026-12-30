@@ -72,20 +72,21 @@ function reverseBillStock(bill){
  }
  state.stock=rows;delete bill.stockPosting;
 }
-function capturePendingStockEntry(bill){
- const normal=(active==='Sales'&&['Sales Invoice','Sales Return'].includes(salesView))||(active==='Purchase'&&['Purchase Invoice','Purchase Return'].includes(purchaseView));
+function capturePendingStockEntry(bill, { allowEmpty = false } = {}){
+ const normal=(active==='Sales'&&(['Sales Invoice','Sales Return'].includes(salesView)||(sharedWorkspace&&salesView==='Sales Order')))||(active==='Purchase'&&['Purchase Invoice','Purchase Return'].includes(purchaseView));
  if(!normal)return;
  document.querySelectorAll('.classic-entry-grid tbody tr').forEach(row=>{
  const code=row.querySelector('[data-line-field="barcode"]')?.value?.trim();
  const gross=parseEntryNumber(row.querySelector('[data-line-field="gross"]')?.value);
  if(!code&&gross<=0)return;
- const section=active==='Purchase'?'exchange':entrySectionForRow(row),line=readEntryLine(row,active==='Purchase'?'purchase':section);
+ const kind=active==='Purchase'?'exchange':entrySectionForRow(row),line=readEntryLine(row,active==='Purchase'?'purchase':kind);
+ const section=kind==='order'?'sales':kind;
  bill.sections ||= {sales:[],exchange:[],return:[]};bill.sections[section] ||= [];
  const index=Number(row.dataset.editLineIndex);
  if(row.dataset.editLineIndex!==undefined&&Number.isInteger(index)&&index>=0&&index<bill.sections[section].length){line.id=bill.sections[section][index].id;bill.sections[section][index]=line;}else bill.sections[section].push(line);
  bill.line=line;
  });
- if(!Object.values(bill.sections||{}).some(lines=>lines.length))throw Error('Enter at least one item before saving the bill.');
+ if(!allowEmpty&&!Object.values(bill.sections||{}).some(lines=>lines.length))throw Error('Enter at least one item before saving the bill.');
  applyBillFinancials(bill);
 }
 

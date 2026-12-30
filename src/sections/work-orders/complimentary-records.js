@@ -24,7 +24,8 @@ function complimentaryItemCatalog() {
     unit: "Nos"
   }));
   const map = new Map();
-  [...fromStock, ...fromMasters].filter((item) => item.itemName).forEach((item) => {
+  const sources = sharedWorkspace ? [...fromMasters, ...fromStock] : [...fromStock, ...fromMasters];
+  sources.filter((item) => item.itemName).forEach((item) => {
     map.set(item.itemName, item);
   });
   return [...map.values()];
@@ -38,18 +39,18 @@ function complimentaryUnitOptions() {
 function complimentaryItemDropdown(index, value, type) {
   const options = complimentaryItemCatalog().map((item) => item.itemName);
   const list = [...new Set(["", ...options, value].filter((item) => item !== undefined))];
-  return `<select class="grid-input" data-complimentary-${type}-line-field="itemName" data-index="${index}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select class="grid-input" data-complimentary-${type}-line-field="itemName" data-index="${index}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function complimentaryLineSelect(field, value, options, type, index) {
   const list = [...new Set(["", ...(options || []), value].filter((item) => item !== undefined))];
-  return `<select class="grid-input" data-complimentary-${type}-line-field="${field}" data-index="${index}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select class="grid-input" data-complimentary-${type}-line-field="${field}" data-index="${index}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function complimentaryPartyDropdown(field, value, attr, type = "Supplier") {
   const options = (state?.parties || []).filter((party) => party.type === type).map((party) => party.name).filter(Boolean);
   const list = [...new Set(["", ...options, value].filter((item) => item !== undefined))];
-  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${option}</option>`).join("")}</select>`;
+  return `<select class="classic-input" ${attr}="${field}">${list.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
 }
 
 function defaultComplimentaryPurchaseLine() {
@@ -70,7 +71,6 @@ function normalizeComplimentaryPurchaseLine(line = {}) {
   const quantity = Number(line.quantity || 0);
   const foc = Number(line.foc || 0);
   const price = Number(line.price || 0);
-  const chargeableQty = Math.max(quantity - foc, 0);
   return {
     id: line.id || crypto.randomUUID(),
     itemId: line.itemId || catalogItem?.itemId || "",
@@ -79,7 +79,7 @@ function normalizeComplimentaryPurchaseLine(line = {}) {
     unit: line.unit || catalogItem?.unit || "Nos",
     foc,
     price,
-    total: dmdMoneyTerms([[chargeableQty,price]])
+    total: complimentaryPurchaseLineTotal(quantity, foc, price)
   };
 }
 
@@ -106,7 +106,7 @@ function normalizeComplimentaryIssueLine(line = {}) {
 
 function defaultComplimentaryPurchase() {
   const supplier = supplierPartyByCode("S0014") || (state?.parties || []).find((party) => party.type === "Supplier");
-  const staff = (state?.staffs || []).find((item) => item.name === "ABDUL SALAM AP") || state?.staffs?.[0] || seed.staffs[0];
+  const staff = (state?.staffs || []).find((item) => item.name === "ABDUL SALAM AP") || state?.staffs?.[0] || (sharedWorkspace ? { name: sharedStaff?.username } : seed.staffs[0]);
   return {
     id: crypto.randomUUID(),
     entryNo: `CP${String((state?.complimentaryPurchases || []).length + 1).padStart(5, "0")}`,
@@ -126,21 +126,17 @@ function defaultComplimentaryPurchase() {
 
 function complimentaryPurchaseFinancials(record = {}) {
   const lines = (record.lines || []).map(normalizeComplimentaryPurchaseLine);
-  const billAmount = dmdMoneySum(lines.map(line=>line.total||0));
   const addition = Number(record.addition || 0);
   const discount = Number(record.discount || 0);
-  return {
-    billAmount,
-    addition,
-    discount,
-    invoiceTotal: dmdMoneySum([billAmount,addition,-discount])
-  };
+  return complimentaryPurchaseTotals({ lines, addition, discount });
 }
 
 function normalizeComplimentaryPurchase(record = {}) {
+  if (sharedWorkspace && record.saved) return record;
   const lines = (record.lines?.length ? record.lines : [defaultComplimentaryPurchaseLine()]).map(normalizeComplimentaryPurchaseLine);
   const financials = complimentaryPurchaseFinancials({ ...record, lines });
   return {
+    ...(sharedWorkspace && { suggestedEntryNo: record.suggestedEntryNo, sharedNew: record.sharedNew }),
     id: record.id || crypto.randomUUID(),
     entryNo: record.entryNo || "",
     refNo: record.refNo || "",
@@ -150,7 +146,7 @@ function normalizeComplimentaryPurchase(record = {}) {
     partyId: record.partyId || "",
     partyName: record.partyName || "",
     address: record.address || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     addition: financials.addition,
     discount: financials.discount,
     billAmount: financials.billAmount,
@@ -160,7 +156,7 @@ function normalizeComplimentaryPurchase(record = {}) {
 }
 
 function defaultComplimentaryIssue() {
-  const staff = (state?.staffs || []).find((item) => item.name === "ABDUL SALAM AP") || state?.staffs?.[0] || seed.staffs[0];
+  const staff = (state?.staffs || []).find((item) => item.name === "ABDUL SALAM AP") || state?.staffs?.[0] || (sharedWorkspace ? { name: sharedStaff?.username } : seed.staffs[0]);
   return {
     id: crypto.randomUUID(),
     entryNo: `CI${String((state?.complimentaryIssues || []).length + 1).padStart(5, "0")}`,
@@ -176,7 +172,9 @@ function defaultComplimentaryIssue() {
 }
 
 function normalizeComplimentaryIssue(record = {}) {
+  if (sharedWorkspace && record.saved) return record;
   return {
+    ...(sharedWorkspace && { suggestedEntryNo: record.suggestedEntryNo, sharedNew: record.sharedNew }),
     id: record.id || crypto.randomUUID(),
     entryNo: record.entryNo || "",
     refNo: record.refNo || "",
@@ -184,13 +182,14 @@ function normalizeComplimentaryIssue(record = {}) {
     time: record.time || nowTimeWithSeconds(),
     issueType: record.issueType || "Sales / Issue",
     invoiceNo: record.invoiceNo || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remarks: record.remarks || "",
     lines: (record.lines?.length ? record.lines : [defaultComplimentaryIssueLine()]).map(normalizeComplimentaryIssueLine)
   };
 }
 
 function rebuildComplimentaryStock() {
+  if (sharedWorkspace) return;
   const map = new Map();
   (seed.complimentaryStock || []).forEach((item) => {
     const normalized = normalizeComplimentaryStock(item);

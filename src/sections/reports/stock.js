@@ -148,7 +148,7 @@ function stockReconciliationCrosstabToolbar(itemOptions, selectedItem) {
   return `
     <div class="classic-report-toolbar crosstab-toolbar">
       <div class="classic-tool-buttons">
-        ${tools.slice(0, 4).map(([label, action]) => `<button class="classic-tool" data-action="${action === "PRINT" ? "print-now" : action === "EXCEL" ? "export-report" : "noop"}"><strong>${toolbarGlyph(label)}</strong><span>${escapeHtml(label)}</span></button>`).join("")}
+        ${tools.slice(0, 4).map(([label, action]) => `<button class="classic-tool" data-action="${sharedWorkspace && action === "SHOW" ? "refresh-shared-stock-report" : action === "PRINT" ? "print-now" : action === "EXCEL" ? "export-report" : "noop"}"><strong>${toolbarGlyph(label)}</strong><span>${escapeHtml(label)}</span></button>`).join("")}
       </div>
       <select class="crosstab-mode-select" data-stock-report-select="crosstabMode">
         ${["Summary", "Detailed"].map((item) => `<option value="${escapeHtml(item)}" ${stockReportOptions.crosstabMode === item ? "selected" : ""}>${escapeHtml(item)}</option>`).join("")}
@@ -167,6 +167,7 @@ function stockReconciliationCrosstabToolbar(itemOptions, selectedItem) {
 }
 
 function crosstabRows() {
+  if (sharedWorkspace) return sharedCrosstabRows();
   return reconciliationRows().map((row, index) => {
     const purchase = movementPair(row.addGross > 0 ? row.addGross : 0, row.adNos > 0 ? row.adNos : 0);
     const sales = movementPair(row.dedGross < 0 ? Math.abs(row.dedGross) : 0, row.deNos < 0 ? Math.abs(row.deNos) : 0);
@@ -201,6 +202,7 @@ function crosstabRows() {
 }
 
 function stockReportDateIncludesMovement(date = "13/07/2026") {
+  if (sharedWorkspace && sharedReportScope() === "stock") return true;
   return isDateWithinPeriod(date, stockReportOptions.reportFrom, stockReportOptions.reportTo);
 }
 
@@ -309,15 +311,16 @@ function crosstabDetailCells(row, key) {
 function exportReconciliationCrosstabCsv() {
   const allRows = stockReportDateIncludesMovement() ? crosstabRows() : [];
   const rows = stockReportOptions.crosstabItem === "All" ? allRows : allRows.filter((row) => row.itemName === stockReportOptions.crosstabItem);
+  const itemLabel = (name) => sharedWorkspace && (/^\s*[=+\-@]/.test(name) || /^[\t\r\n]/.test(name)) ? "'" + name : name;
   const lines = [
     ["MT GOLD LAND"],
     ["STOCK RECONCILIATION"],
-    ["13-07-2026 To 13-07-2026"],
+    [sharedWorkspace ? `${displaySalesDate(stockReportOptions.reportFrom)} To ${displaySalesDate(stockReportOptions.reportTo)}` : "13-07-2026 To 13-07-2026"],
     [],
     ["SL", "Name", "Opening", "Nos", "Addition", "Nos", "Deduction", "Nos", "Closing", "Nos"],
-    ...rows.map((row) => [row.sl, row.itemName, numberValue(row.opening, 3), numberValue(row.openingNos, 0), numberValue(row.addition, 3), numberValue(row.additionNos, 0), numberValue(row.deduction, 3), numberValue(row.deductionNos, 0), numberValue(row.closing, 3), numberValue(row.closingNos, 3)]),
+    ...rows.map((row) => [row.sl, itemLabel(row.itemName), numberValue(row.opening, 3), numberValue(row.openingNos, 0), numberValue(row.addition, 3), numberValue(row.additionNos, 0), numberValue(row.deduction, 3), numberValue(row.deductionNos, 0), numberValue(row.closing, 3), numberValue(row.closingNos, 3)]),
     [],
-    ["Particular", ...rows.flatMap((row) => [row.itemName, "Nos"])],
+    ["Particular", ...rows.flatMap((row) => [itemLabel(row.itemName), "Nos"])],
     ...crosstabParticularRows().map((particular) => [
       particular.label,
       ...rows.flatMap((row) => {
@@ -491,6 +494,15 @@ function exportJewellerReconciliationCsv() {
   downloadCsv(`jeweller-reconciliation-${option.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`, [["MT GOLD LAND"], [`Jeweller Reconciliation - ${option}`], [`From ${displaySalesDate(salesReportOptions.from)} To ${displaySalesDate(salesReportOptions.to)}`], [], headers, ...data, totalRow]);
 }
 
+function exportConfiguredReportCsv(title, { rows, columns, totals }) {
+  const cell = (column, row) => column.format ? column.format(row[column.key], row) : row[column.key] ?? "";
+  downloadCsv(`${title.toLowerCase().replaceAll(" ", "-")}.csv`, [
+    ["MT GOLD LAND"], [title], columns.map(({ label }) => label),
+    ...rows.map((row) => columns.map((column) => cell(column, row))),
+    columns.map((column) => column.total ? cell(column, totals) : "")
+  ]);
+}
+
 function exportItemTransferReportCsv() {
   const format = salesReportOptions.itemTransferFormat === "2" ? "2" : "1";
   const config = format === "2" ? itemTransferFormatTwoConfig() : itemTransferReportConfig(), headers = config.columns.map((column) => column.label);
@@ -586,6 +598,7 @@ function toolbarGlyph(label) {
 }
 
 function reconciliationRows() {
+  if (sharedWorkspace) return sharedStockItemRows(true);
   const adjustmentMap = {
     AG: { opNos: 118, adNos: 0, addGross: 0, addStone: 0, deNos: 0, dedGross: 0, dedStone: 0 },
     BR: { opNos: 38, adNos: 0, addGross: 0, addStone: 0, deNos: -1, dedGross: -0.150, dedStone: 0 },
@@ -648,7 +661,7 @@ function reconciliationRows() {
 }
 
 function filteredReconciliationRows(reportKey, columns) {
-  let rows = stockReportDateIncludesMovement() ? reconciliationRows() : [];
+  let rows = sharedWorkspace || stockReportDateIncludesMovement() ? reconciliationRows() : [];
   if (stockReportOptions.reconciliationType && stockReportOptions.reconciliationType !== "All") {
     rows = rows.filter((row) => row.itemType === stockReportOptions.reconciliationType);
   }
@@ -765,6 +778,7 @@ function reconciliationNetColumns() {
 }
 
 function reconciliationDiamondBarcodeRows() {
+  if (sharedWorkspace) return sharedDiamondStockRows().map((row) => ({ ...row, id: row.barcode, itemName: row.name }));
   return DIAMOND_CLOSING_STOCK.map((row) => ({
     id: row.barcode.replace(/\d+$/, "") || row.name.slice(0, 3),
     itemName: row.name,
@@ -799,6 +813,10 @@ function reconciliationDiamondBarcodeColumns() {
 }
 
 function reconciliationDiamondItemRows() {
+  if (sharedWorkspace) return sharedStockItemRows(true).filter((row) => row.itemType === "Diamond").map((row) => ({
+    ...row, opCarat: row.opDmdCar, transNos: row.adNos + row.deNos, transGross: row.addGross + row.dedGross,
+    transStone: row.addStone + row.dedStone, transNet: row.addNet + row.dedNet
+  }));
   const diamondRows = STOCK_COMPARE_ROWS.filter((row) => row.category === "Diamond");
   const transactionMap = {
     DC: { transNos: -1, transGross: -3.460, transStone: 0.000 },
@@ -891,6 +909,17 @@ function reconciliationStockTypeWiseReport() {
 }
 
 function reconciliationStockTypeWiseRows() {
+  if (sharedWorkspace) {
+    const byType = new Map();
+    for (const row of sharedStockItemRows(true)) {
+      const type = byType.get(row.itemType) || { category: row.itemType, goldType: "" };
+      for (const field of ["opGross", "opStone", "opNet", "clGross", "clStone", "clNet", "clDmdCar"]) {
+        type[field] = (type[field] || 0) + row[field];
+      }
+      byType.set(row.itemType, type);
+    }
+    return [...byType.values()];
+  }
   return [
     { category: "Diamond", goldType: "18ct", opGross: 611.080, opStone: 1.794, opNet: 609.248, clGross: 606.150, clStone: 1.794, clNet: 604.318, clDmdCar: 51.352 },
     { category: "Diamond", goldType: "22ct", opGross: 115.450, opStone: 5.060, opNet: 110.390, clGross: 115.450, clStone: 5.060, clNet: 110.390, clDmdCar: 21.960 },
@@ -928,6 +957,7 @@ function reconciliationStockTypeItemWiseReport() {
 }
 
 function reconciliationStockTypeItemWiseRows() {
+  if (sharedWorkspace) return sharedStockItemRows(true).map((row) => ({ ...row, goldType: "" }));
   const baseRows = [
     ["BIRTH STONE PENTANT", "22ct", 2.250, 0.280, 1.970, 2.250, 0.280, 1.970, 1.400],
     ["BIRTH STONE RING", "22ct", 53.900, 4.780, 49.120, 53.900, 4.780, 49.120, 19.700],
@@ -1035,7 +1065,8 @@ function stockLedgerReportScreen() {
 }
 
 function stockLedgerItemRows() {
-  return ITEM_WISE_CLOSING_STOCK.map((row) => ({ itemId: row.itemId, name: row.name, itemType: row.itemType }));
+  return (sharedWorkspace ? sharedStockItemRows() : ITEM_WISE_CLOSING_STOCK)
+    .map((row) => ({ itemId: row.itemId, name: row.name, itemType: row.itemType }));
 }
 
 function stockLedgerSelectedItem(items = stockLedgerItemRows()) {
@@ -1046,6 +1077,7 @@ function stockLedgerSelectedItem(items = stockLedgerItemRows()) {
 }
 
 function stockLedgerRowsForItem(item) {
+  if (sharedWorkspace) return sharedStockLedgerRows(item);
   const reconciliation = reconciliationRows().find((row) => row.id === item.itemId || row.itemName === item.name);
   if (!reconciliation) return [];
   const movementDate = "13/07/2026";
@@ -1121,7 +1153,8 @@ function stockLedgerResult(item, ledgerRows) {
 }
 
 function stockLedgerBarcodeResult(item) {
-  const barcodes = BARCODE_WISE_CLOSING_STOCK.filter((row) => row.iid === item.itemId || row.name === item.name);
+  const source = sharedWorkspace ? sharedStockBarcodeRows(stockReportOptions.stockLedgerFrom, stockReportOptions.stockLedgerTo) : BARCODE_WISE_CLOSING_STOCK;
+  const barcodes = source.filter((row) => (item.itemId && row.iid === item.itemId) || row.name === item.name);
   return `
     <div class="stock-ledger-barcode-wrap">
       <table class="stock-ledger-barcode-table">
@@ -1211,7 +1244,7 @@ function classicStockToolbar(activeReport = "") {
   return `
     <div class="classic-report-toolbar">
       <div class="classic-tool-buttons">
-        ${tools.map(([label, icon]) => `<button class="classic-tool" data-action="${label === "PRINT" ? "print-now" : label === "EXCEL" ? "export-report" : label === "DATE" ? "stock-report-date" : "noop"}"><strong>${icon}</strong><span>${label}</span></button>`).join("")}
+        ${tools.map(([label, icon]) => `<button class="classic-tool" data-action="${sharedWorkspace && label === "SHOW" ? "refresh-shared-stock-report" : label === "PRINT" ? "print-now" : label === "EXCEL" ? "export-report" : label === "DATE" ? "stock-report-date" : "noop"}"><strong>${icon}</strong><span>${label}</span></button>`).join("")}
       </div>
       <label class="classic-a4"><input type="checkbox" checked />${escapeHtml(stockReportOptions.pageSize)}</label>
       <input class="classic-toolbar-input" value="" aria-label="Report parameter" />
@@ -1241,7 +1274,9 @@ function stockReportCheckbox(key, label) {
 
 function stockReportTypeSelect(optionKey = "barcodeType") {
   const selected = stockReportOptions[optionKey] || "";
-  const options = optionKey === "diamondType"
+  const options = sharedWorkspace ? ["", ...new Set((optionKey === "diamondType" ? sharedDiamondStockRows().map((row) => row.name) :
+    sharedStockItemRows().map((row) => optionKey === "categoryType" ? row.category : row.itemType)).filter(Boolean))] :
+    optionKey === "diamondType"
     ? ["", "DIAMOND NECKLACE", "BIRTH STONE RING"]
     : optionKey === "typeType"
       ? ["", "24ct", "Other", "Old Gold", "Old Silver", "22ct", "Silver", "18ct"]
@@ -1279,7 +1314,8 @@ function stockReportBody(activeReport) {
 }
 
 function itemWiseClosingRows() {
-  let rows = ITEM_WISE_CLOSING_STOCK.filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
+  let rows = (sharedWorkspace ? sharedStockItemRows() : ITEM_WISE_CLOSING_STOCK)
+    .filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
   const columns = itemWiseColumns();
   rows = applyClassicColumnFilters("itemWise", rows, columns);
   if (stockReportOptions.groupByType) rows = [...rows].sort((a, b) => a.itemType.localeCompare(b.itemType) || a.name.localeCompare(b.name));
@@ -1301,7 +1337,7 @@ function itemWiseClosingStockTable(rows) {
         <thead>
           <tr>
             <th></th>
-            ${columns.map((column) => classicGridHeader("itemWise", column, ITEM_WISE_CLOSING_STOCK)).join("")}
+            ${columns.map((column) => classicGridHeader("itemWise", column, sharedWorkspace ? rows : ITEM_WISE_CLOSING_STOCK)).join("")}
           </tr>
         </thead>
         <tbody>
@@ -1409,7 +1445,8 @@ function categoryWiseStockReport() {
 }
 
 function categoryWiseRows() {
-  let rows = CATEGORY_WISE_CLOSING_STOCK.filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
+  let rows = (sharedWorkspace ? summarizeProductWiseRows(sharedStockItemRows().map((row) => ({ ...row, name: row.category }))) :
+    CATEGORY_WISE_CLOSING_STOCK).filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
   const columns = categoryWiseColumns();
   rows = applyClassicColumnFilters("categoryWise", rows, columns);
   if (stockReportOptions.categoryType) rows = rows.filter((row) => row.name === stockReportOptions.categoryType);
@@ -1469,7 +1506,8 @@ function typeWiseStockReport() {
 }
 
 function typeWiseRows() {
-  let rows = TYPE_WISE_CLOSING_STOCK.filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
+  let rows = (sharedWorkspace ? summarizeProductWiseRows(sharedStockItemRows().map((row) => ({ ...row, name: row.itemType }))) :
+    TYPE_WISE_CLOSING_STOCK).filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
   const columns = typeWiseColumns();
   rows = applyClassicColumnFilters("typeWise", rows, columns);
   if (stockReportOptions.typeType) rows = rows.filter((row) => row.name === stockReportOptions.typeType);
@@ -1529,7 +1567,8 @@ function productWiseStockReport() {
 }
 
 function productWiseRows() {
-  let rows = PRODUCT_WISE_CLOSING_STOCK.filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
+  let rows = (sharedWorkspace ? sharedStockItemRows().map((row) => ({ ...row, name: row.product })) :
+    PRODUCT_WISE_CLOSING_STOCK).filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
   const columns = productWiseColumns();
   rows = applyClassicColumnFilters("productWise", rows, columns);
   if (stockReportOptions.summary) rows = summarizeProductWiseRows(rows);
@@ -1545,7 +1584,7 @@ function summarizeProductWiseRows(rows) {
     acc[row.name].stoneWeight += row.stoneWeight;
     acc[row.name].netWeight += row.netWeight;
     return acc;
-  }, {}));
+  }, Object.create(null)));
 }
 
 function productWiseColumns() {
@@ -1617,7 +1656,8 @@ function diamondStockReport() {
 }
 
 function diamondStockRows() {
-  let rows = DIAMOND_CLOSING_STOCK.filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
+  let rows = (sharedWorkspace ? sharedDiamondStockRows() : DIAMOND_CLOSING_STOCK)
+    .filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
   const columns = diamondStockColumns();
   rows = applyClassicColumnFilters("diamondStock", rows, columns);
   if (stockReportOptions.diamondType) rows = rows.filter((row) => row.name.toLowerCase().includes(stockReportOptions.diamondType.toLowerCase()));
@@ -1713,14 +1753,14 @@ function classicReportColumnConfig(reportKey) {
   if (reportKey === "reconciliationDiamondItem") return { rows: reconciliationDiamondItemRows(), columns: reconciliationDiamondItemColumns() };
   if (reportKey === "reconciliationStockTypeWise") return { rows: reconciliationStockTypeWiseRows(), columns: reconciliationStockTypeWiseColumns() };
   if (reportKey === "reconciliationStockTypeItemWise") return { rows: reconciliationStockTypeItemWiseRows(), columns: reconciliationStockTypeItemWiseColumns() };
-  if (reportKey === "barcodeWise") return { rows: BARCODE_WISE_CLOSING_STOCK, columns: barcodeWiseColumns() };
-  if (reportKey === "categoryWise") return { rows: CATEGORY_WISE_CLOSING_STOCK, columns: categoryWiseColumns() };
-  if (reportKey === "typeWise") return { rows: TYPE_WISE_CLOSING_STOCK, columns: typeWiseColumns() };
-  if (reportKey === "productWise") return { rows: PRODUCT_WISE_CLOSING_STOCK, columns: productWiseColumns() };
-  if (reportKey === "diamondStock") return { rows: DIAMOND_CLOSING_STOCK, columns: diamondStockColumns() };
+  if (reportKey === "barcodeWise") return { rows: sharedWorkspace ? sharedStockBarcodeRows() : BARCODE_WISE_CLOSING_STOCK, columns: barcodeWiseColumns() };
+  if (reportKey === "categoryWise") return { rows: sharedWorkspace ? categoryWiseRows() : CATEGORY_WISE_CLOSING_STOCK, columns: categoryWiseColumns() };
+  if (reportKey === "typeWise") return { rows: sharedWorkspace ? typeWiseRows() : TYPE_WISE_CLOSING_STOCK, columns: typeWiseColumns() };
+  if (reportKey === "productWise") return { rows: sharedWorkspace ? productWiseRows() : PRODUCT_WISE_CLOSING_STOCK, columns: productWiseColumns() };
+  if (reportKey === "diamondStock") return { rows: sharedWorkspace ? sharedDiamondStockRows() : DIAMOND_CLOSING_STOCK, columns: diamondStockColumns() };
   if (reportKey === "stockCompare") return { rows: STOCK_COMPARE_ROWS, columns: stockCompareColumns().filter((column) => !column.separator) };
   if (reportKey === "otherLocation") return { rows: otherLocationSourceRows(), columns: otherLocationColumns() };
-  return { rows: ITEM_WISE_CLOSING_STOCK, columns: itemWiseColumns() };
+  return { rows: sharedWorkspace ? sharedStockItemRows() : ITEM_WISE_CLOSING_STOCK, columns: itemWiseColumns() };
 }
 
 function applyClassicColumnFilters(reportKey, rows, columns) {
@@ -1782,7 +1822,7 @@ function barcodeWiseStockReport() {
         <thead>
           <tr>
             <th></th>
-            ${columns.map((column) => classicGridHeader("barcodeWise", column, BARCODE_WISE_CLOSING_STOCK)).join("")}
+            ${columns.map((column) => classicGridHeader("barcodeWise", column, sharedWorkspace ? rows : BARCODE_WISE_CLOSING_STOCK)).join("")}
           </tr>
         </thead>
         <tbody>
@@ -1814,7 +1854,8 @@ function barcodeWiseStockReport() {
 }
 
 function barcodeWiseRows() {
-  let rows = BARCODE_WISE_CLOSING_STOCK.filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
+  let rows = (sharedWorkspace ? sharedStockBarcodeRows() : BARCODE_WISE_CLOSING_STOCK)
+    .filter((row) => stockReportOptions.includeZero || Number(row.nos) !== 0);
   const columns = barcodeWiseColumns();
   rows = applyClassicColumnFilters("barcodeWise", rows, columns);
   if (stockReportOptions.barcodeType) rows = rows.filter((row) => row.type === stockReportOptions.barcodeType);

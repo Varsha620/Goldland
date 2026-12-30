@@ -6,6 +6,8 @@
   "scripts": {
     "build": "node --preserve-symlinks-main scripts/build.mjs",
     "start": "node --preserve-symlinks-main server.mjs",
+    "demo:january": "node --preserve-symlinks-main scripts/start-january-demo.mjs",
+    "demo:package": "node --preserve-symlinks-main scripts/package-january-demo.mjs",
     "pilot:recovery": "node --preserve-symlinks-main scripts/pilot-recovery.mjs",
     "pilot:rehearse": "node --preserve-symlinks-main tests/pilot-rehearsal.test.mjs",
     "pilot:check": "node --preserve-symlinks-main --test tests/sales-store.test.mjs tests/staff-auth.test.mjs tests/staff-auth-http.test.mjs tests/pilot-sign-in.test.mjs tests/pilot-sales-browser.test.mjs tests/pilot-stock-browser.test.mjs tests/pilot-sales-http.test.mjs tests/pilot-recovery.test.mjs",

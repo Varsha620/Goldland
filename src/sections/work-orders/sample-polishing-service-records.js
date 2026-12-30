@@ -28,7 +28,7 @@ function defaultSample(type = "Issue") {
     selectJeweller: false,
     jewellerCode: jeweller?.customerCode || jeweller?.code || "",
     jewellerName: jeweller?.name || "",
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remarks: "",
     showRate: false,
     lines: []
@@ -52,7 +52,7 @@ function normalizeSample(record = {}, fallbackType = "Issue") {
     selectJeweller: Boolean(record.selectJeweller),
     jewellerCode: record.jewellerCode || "",
     jewellerName: record.jewellerName || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remarks: record.remarks || "",
     showRate: Boolean(record.showRate),
     totalAmount: totals.totalAmount,
@@ -122,7 +122,7 @@ function defaultPolishingEntry() {
     time: nowTime(),
     hasParty: false,
     partyName: "",
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remarks: "",
     lines: [],
     stones: []
@@ -142,7 +142,7 @@ function normalizePolishingEntry(record = {}) {
     time: record.time || nowTime(),
     hasParty: Boolean(record.hasParty),
     partyName: record.partyName || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remarks: record.remarks || "",
     totalQty: totals.qty,
     totalGross: totals.gross,
@@ -177,27 +177,13 @@ function defaultServiceLine() {
 }
 
 function normalizeServiceLine(line = {}) {
-  const nos = Number(line.nos ?? line.qty ?? 0);
-  const gross = Number(line.gross ?? line.grossWeight ?? 0);
-  const stone = Number(line.stone ?? line.stoneWeight ?? 0);
-  const net = Math.max(0, workflowRound(gross - stone));
-  return {
-    id: line.id || crypto.randomUUID(),
-    itemName: line.itemName || "",
-    description: line.description || "",
-    nos,
-    gross,
-    stone,
-    net,
-    complaint: line.complaint || "",
-    active: line.active !== false
-  };
+  return normalizeServiceLineValues({ ...line, id: line.id || crypto.randomUUID() });
 }
 
 function defaultServiceJob(type = "New") {
   const isClose = type === "Close";
   const source = isClose ? state?.serviceClosures : state?.serviceJobs;
-  const staff = state?.staffs?.[0] || seed.staffs[0] || {};
+  const staff = state?.staffs?.[0] || (sharedWorkspace ? { name: sharedStaff?.username } : seed.staffs[0]) || {};
   return normalizeServiceJob({
     type,
     entryNo: `${isClose ? "JBC" : "JB"}${String(((source || []).length || 0) + 1).padStart(5, "0")}`,
@@ -233,7 +219,7 @@ function normalizeServiceJob(record = {}, fallbackType = "New") {
     time: record.time || nowTime(),
     dueDays: Number(record.dueDays || 0),
     dueDate: record.dueDate || new Date().toLocaleDateString("en-GB"),
-    salesMan: record.salesMan || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    salesMan: record.salesMan || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     jobStatus: record.jobStatus || (type === "Close" ? "Closed" : "Pending"),
     partyAccount: record.partyAccount || "",
     partyName: record.partyName || "",
@@ -248,19 +234,7 @@ function normalizeServiceJob(record = {}, fallbackType = "New") {
 }
 
 function serviceFinancials(record = {}) {
-  const lines = (record.lines || []).map(normalizeServiceLine).filter((line) => line.active !== false);
-  const approxAmount = Number(record.approxAmount || 0);
-  const advance = Number(record.advance || 0),cashPayment=Number(record.cashPayment||0);
-  return {
-    nos: sumField(lines, "nos"),
-    gross: sumField(lines, "gross"),
-    stone: sumField(lines, "stone"),
-    net: sumField(lines, "net"),
-    approxAmount,
-    advance,
-    cashPayment,
-    balance: dmdMoneySum([approxAmount,-advance,-cashPayment])
-  };
+  return serviceFinancialsValues({ ...record, lines: (record.lines || []).map(normalizeServiceLine) });
 }
 
 function refinerOptions() {

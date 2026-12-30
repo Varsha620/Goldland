@@ -68,7 +68,7 @@ function orderAdvanceEntryPanel(type, draft, summary) {
     <div class="order-advance-panel order-entry-panel">
       <div class="order-pick-row">
         <span>Pick Sales Order</span>
-        <input data-order-${type}-field="pickOrder" value="${draft.pickOrder || ""}" />
+        <input data-order-${type}-field="pickOrder" value="${escapeHtml(draft.pickOrder || "")}" />
         <button class="classic-red-button" data-action="retrieve-order-${isRefund ? "refund" : "advance"}">Retrieve</button>
       </div>
       <div class="order-advance-form-grid">
@@ -81,7 +81,7 @@ function orderAdvanceEntryPanel(type, draft, summary) {
         ${isRefund ? orderAdvanceAmountField(type, "Refund Amount", "refundAmount", draft.refundAmount) : ""}
         ${isRefund ? "" : orderAdvanceAmountField(type, "Additional Advance", "advanceAmount", draft.advanceAmount)}
         ${isRefund ? "" : orderAdvanceReadonlyAmount("Entry Total", moneyValue(summary.draftTotalAmount), "draftTotal")}
-        <label class="classic-field order-advance-remark"><span>Remark</span><textarea data-order-${type}-field="remark">${draft.remark || ""}</textarea></label>
+        <label class="classic-field order-advance-remark"><span>Remark</span><textarea data-order-${type}-field="remark">${escapeHtml(draft.remark || "")}</textarea></label>
       </div>
     </div>
   `;
@@ -95,7 +95,7 @@ function orderAdvanceDetailsPanel(order, summary, type) {
       <div class="order-advance-form-grid">
         ${orderAdvanceReadonlyDual("Order No, Ref No", order?.entryNo || "", order?.refNo || "")}
         ${orderAdvanceReadonlyDual("Ord Date, Delvry Date", order?.date || "", order?.dueDate || "")}
-        <label class="classic-field order-advance-remark"><span>Party Details</span><textarea readonly>${orderPartyDetails(order)}</textarea></label>
+        <label class="classic-field order-advance-remark"><span>Party Details</span><textarea readonly>${escapeHtml(orderPartyDetails(order))}</textarea></label>
         ${orderAdvanceReadonlyStaff("Prepared By", order?.staffName || order?.preparedBy || "")}
         ${orderAdvanceReadonlyAmount("Quotation Amount", moneyValue(summary.approximate))}
         ${orderAdvanceReadonlyAmount("Original Advance", moneyValue(summary.baseAdvance))}
@@ -103,7 +103,7 @@ function orderAdvanceDetailsPanel(order, summary, type) {
         ${orderAdvanceReadonlyAmount("Advance Refund", moneyValue(summary.advanceRefund))}
         ${orderAdvanceReadonlyAmount("Available Advance", moneyValue(summary.netAdvance), "emphasis")}
         ${orderAdvanceReadonlyAmount("Quotation Less Advance", moneyValue(summary.quoteBalance))}
-        <label class="classic-field order-advance-remark"><span>Remark</span><textarea readonly>${latestOrderRemark(order, type)}</textarea></label>
+        <label class="classic-field order-advance-remark"><span>Remark</span><textarea readonly>${escapeHtml(latestOrderRemark(order, type))}</textarea></label>
       </div>
     </div>
   `;
@@ -165,7 +165,7 @@ function orderAdvanceReadonlyStaff(label, value) {
 
 function staffNameOptions() {
   const names = (state.staffs || []).map((staff) => staff.name).filter(Boolean);
-  return names.length ? names : ["Goldland Staff"];
+  return names.length ? names : [sharedWorkspace ? sharedStaff?.username || "" : "Goldland Staff"];
 }
 
 function agentNameOptions(includeBlank = true) {
@@ -189,7 +189,9 @@ function currentSalesRecord() {
 function captureSalesHeaderFields() {
   const record = currentSalesRecord();
   if (!record) return null;
-  document.querySelectorAll("[data-header-field]").forEach((field) => { record[field.dataset.headerField] = field.value; });
+  document.querySelectorAll("[data-header-field]").forEach((field) => {
+    record[field.dataset.headerField] = field.type === "checkbox" ? field.checked : field.value;
+  });
   if (record.staffName) {
     const staff = (state.staffs || []).find((item) => item.name === record.staffName);
     record.staffId = staff?.staffId || staff?.employeeId || record.staffId || "";
@@ -202,8 +204,8 @@ function captureSalesHeaderFields() {
   return record;
 }
 
-function newSalesRecord() {
-  captureSalesHeaderFields();
+function newSalesRecord({ afterSave = false } = {}) {
+  if (!afterSave) captureSalesHeaderFields();
   const staff = staffNameOptions()[0] || "";
   const today = new Date().toLocaleDateString("en-GB");
   if (salesView === "Sales Order") state.salesOrders.unshift(normalizeBill({ id: crypto.randomUUID(), entryNo: String(Date.now()).slice(-6), billNo: "", date: today, type: "Sales Order", staffName: staff, sections: { sales: [], exchange: [], return: [] } }));
@@ -211,6 +213,11 @@ function newSalesRecord() {
   else if (salesView === "DMD Sales WholeSales") state.dmdWholesales.unshift(normalizeDmdWholesaleBill({ entryNo: String((state.dmdWholesales?.length || 0) + 1), date: today, preparedBy: staff }));
   else state.bills.unshift(normalizeBill({ id: crypto.randomUUID(), entryNo: String(Date.now()).slice(-6), billNo: "", date: today, type: salesView === "Sales Return" ? "Return" : "Sale", staffName: staff, sections: { sales: [], exchange: [], return: [] } }));
   const fresh=currentSalesRecord();if(fresh)fresh.saved=false;
+  if (fresh && sharedWorkspace && salesView === "Sales Order") fresh.sharedOrder = true;
+  if (afterSave) {
+    billingView = "Sales";
+    return;
+  }
   render();
   toast("New sales bill ready for entry.");
 }
@@ -268,7 +275,7 @@ function orderAdvanceSummary(order, draft = {}, draftType = "advance") {
     advanceRefundWeight: 0,
     netAdvance,
     netAdvanceWeight: 0,
-    balance: netAdvance,
+    balance: sharedWorkspace && order.sharedRedeemed ? 0 : netAdvance,
     quoteBalance,
     balanceWeight: 0,
     draftTotalAmount: draftAdvance,
@@ -282,7 +289,7 @@ function emptyOrderAdvanceSummary(draft = {}, draftType = "advance") {
 }
 
 function orderAdvanceRecords(order, type) {
-  const source = type === "refund" ? state.orderAdvanceRefunds || [] : state.orderAdvances || [];
+  const source = reportRecords(type === "refund" ? "orderAdvanceRefunds" : "orderAdvances");
   return source.filter((item) => orderAdvanceRecordMatchesOrder(item, order));
 }
 
@@ -482,7 +489,6 @@ function purchaseEntry() {
   return `
     <section class="classic-billing-shell clean-entry-shell panel purchase-entry-shell">
       <div class="entry-actions body-toolbar">
-        ${sharedWorkspace ? toolbarButton("New", "new-shared-purchase") : ""}
         ${toolbarButton("Refresh", "refresh")}
         ${toolbarButton("Save F9", "save-current-bill")}
         ${toolbarButton("Delete Row", "void-bill")}
@@ -490,7 +496,7 @@ function purchaseEntry() {
         ${toolbarButton("Previous", "previous-bill")}
         ${toolbarButton("Next", "next-bill")}
         ${toolbarButton("Print", "print-last-bill")}
-        ${toolbarButton("Delete", "void-bill")}
+        ${toolbarButton("Delete", sharedWorkspace ? "void-shared-purchase" : "void-bill")}
         ${toolbarButton("Close", "close-billing")}
         <strong class="classic-rate">Gold Rate ${money(latestRates().find((rateItem) => rateItem.type === "Gold" && rateItem.grade === "22K")?.price || 0)}</strong>
         <strong class="classic-rate small-rate">Silver Rate ${money(latestRates().find((rateItem) => rateItem.type === "Silver")?.price || 0)}</strong>

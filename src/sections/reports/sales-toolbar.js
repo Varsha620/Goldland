@@ -72,19 +72,18 @@ function exchangeReportToolbar() {
 }
 
 function exchangeReportSourceRows() {
-  return (state.bills || [])
-    .filter((bill) => String(bill.type || "").toLowerCase().includes("purchase"))
+  return (sharedWorkspace ? reportRecords("exchanges") : (state.bills || []).filter((bill) => String(bill.type || "").toLowerCase().includes("purchase")))
     .filter((bill) => isDateWithinPeriod(bill.date, salesReportOptions.from, salesReportOptions.to))
     .filter((bill) => (bill.sections?.exchange || []).length || bill.line)
     .map((bill) => {
       const lines = (bill.sections?.exchange || []).length ? bill.sections.exchange : [bill.line].filter(Boolean);
-      const normalized = lines.map((line) => normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, "purchase"));
+      const normalized = sharedWorkspace ? lines : lines.map((line) => normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, "purchase"));
       const party = (state.parties || []).find((item) => item.id === bill.customerId || item.customerId === bill.customerId || item.customerCode === bill.customerId || item.name === bill.customer || item.name === bill.partyName) || {};
       const billAmount = normalized.reduce((sum, line) => sum + Number(line.itemTotal || line.amount || 0), 0);
       const gst = normalized.reduce((sum, line) => sum + Number(line.tax || 0), 0);
       const addition = Number(bill.totals?.addition || bill.addition || 0);
       const discount = Number(bill.totals?.flatDiscount || bill.discount || 0);
-      const invoiceTotal = billAmount + addition - discount + gst;
+      const invoiceTotal = sharedWorkspace ? bill.reportFinancials.exchangeTotal : billAmount + addition - discount + gst;
       return {
         bill,
         lines: normalized,
@@ -107,7 +106,7 @@ function exchangeReportSourceRows() {
         sourceEntryNo: bill.entryNo || "",
         sourceBillNo: bill.billNo || "",
         sourceSection: "exchange",
-        drillTarget: "purchase"
+        drillTarget: sharedWorkspace ? "sales" : "purchase"
       };
     });
 }

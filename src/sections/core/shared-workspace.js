@@ -1,23 +1,165 @@
 const sharedMasterKeys = ["parties", "staffs", "itemMasters", "accountMasters", "itemCategories", "miscellaneous"];
-let sharedStaff = null;
 let sharedMasterSnapshot = null;
+let sharedRecoveryConfigured = false;
+let sharedDiagnostics = null;
+let sharedAuditEvents = null;
+let sharedReconciliation = null;
+
+async function sharedUtilityAction(path, body) {
+  if (sharedBusy) return;
+  sharedBusy = true;
+  try {
+    const result = await sharedRequest(`/api/pilot/${path}`, "POST", body);
+    if (result.lock) {
+      state.utilities.dayLock = result.lock;
+      if (result.lock.locked) dayLockDraft = { ...dayLockDraft, from: result.lock.from, to: result.lock.to, user: result.lock.user };
+      sharedStatus = result.lock.locked ? "Accounting days locked." : "Accounting days unlocked.";
+    } else {
+      sharedStatus = body.command === "backup" ? `Encrypted backup created: ${result.file}` : `Verified restore copy created: ${result.file}`;
+    }
+  } catch (error) {
+    sharedStatus = error.message;
+  } finally {
+    sharedBusy = false;
+    render();
+  }
+}
 let sharedBusy = false;
 let sharedStatus = "";
 let sharedStock = [];
 let sharedBarcodeQuery = "";
 let sharedSalePending = null;
+let sharedSalePendingView = null;
+let sharedLastPrintedSale = null;
 let sharedReturnSources = [];
 let sharedPurchasePending = null;
+let sharedPurchaseReversal = null;
 let sharedPurchaseDraft = null;
+let sharedPurchaseRecords = [];
+let sharedLastPurchase = null;
 let sharedReturnDraft = null;
 let sharedStockDocumentPending = null;
 let sharedBarcodeHistory = [];
 let sharedJournalPending = null;
+let sharedVoucherPending = null;
+
+function sharedVoucherConfig() {
+  if (accountView === "Direct Entry") return {
+    path: "/api/pilot/vouchers/direct-entry", suffix: "direct-entry", shell: ".direct-entry-shell",
+    draft: directEntryRecord, clear: () => { directEntryDraft = defaultDirectEntry(); },
+    open: (record) => { directEntryDraft = { ...normalizeDirectEntry(record), sharedSaved: true, reversal: record.reversal }; }
+  };
+  if (accountView === "Custom Voucher") return {
+    path: "/api/pilot/vouchers/custom-voucher", suffix: "custom-voucher", shell: ".custom-voucher-shell",
+    draft: customVoucherDraftRecord,
+    clear: () => { customVoucherDraft = defaultCustomVoucher(); customVoucherEntryDraft = defaultCustomVoucherEntryLine(); },
+    open: (record) => { customVoucherDraft = { ...normalizeCustomVoucher(record), sharedSaved: true, reversal: record.reversal }; }
+  };
+  const billwiseType = { "Bill Wise Collection": "collection", "Bill Wise Payment": "payment",
+    "Discount in Credit Note": "credit", "Discount in Debit Note": "debit" }[accountView];
+  if (billwiseType) return {
+    path: `/api/pilot/vouchers/billwise-${billwiseType}`, suffix: `billwise-${billwiseType}`, shell: ".billwise-shell",
+    draft: () => billwiseDraft(billwiseType),
+    clear: () => { billwiseDrafts[billwiseType] = defaultBillwiseTransaction(billwiseType); },
+    open: (record) => { billwiseDrafts[billwiseType] = { ...normalizeBillwiseTransaction(record, billwiseType), sharedSaved: true, reversal: record.reversal }; }
+  };
+  if (accountView === "Expense Entry") return {
+    path: "/api/pilot/vouchers/expense",
+    suffix: "expense-entry",
+    shell: ".expense-entry-shell",
+    draft: expenseEntryRecord,
+    clear: () => { expenseEntryDraft = null; },
+    open: (record) => {
+      expenseEntryDraft = { ...normalizeExpenseEntry(record), sharedSaved: true, reversal: record.reversal,
+        workSourceId: record.workSourceId };
+    }
+  };
+  const [family, type] = {
+    "Cash Receipt": ["cash", "receipt"], "Cash Payment": ["cash", "payment"],
+    "Bank Deposit": ["bank", "deposit"], "Bank Withdrawal": ["bank", "withdrawal"]
+  }[accountView] || [];
+  if (!family) return null;
+  const cash = family === "cash";
+  const drafts = cash ? cashVoucherDrafts : bankTransactionDrafts;
+  return {
+    path: `/api/pilot/vouchers/${family}-${type}`,
+    suffix: `${cash ? "cash-voucher" : "bank-transaction"}-${type}`,
+    shell: cash ? ".cash-voucher-shell" : ".bank-transaction-shell",
+    draft: () => cash ? cashVoucherDraft(type) : bankTransactionDraft(type),
+    clear: () => { delete drafts[type]; },
+    open: (record) => {
+      const normalize = cash ? normalizeCashVoucher : normalizeBankTransaction;
+      drafts[type] = { ...normalize(record, type), sharedSaved: true, reversal: record.reversal };
+    }
+  };
+}
+
+async function sharedVoucherAction(action, value) {
+  const config = sharedVoucherConfig();
+  if (!config || sharedBusy || (sharedVoucherPending && sharedVoucherPending.action !== action)) return;
+  const draft = config.draft();
+  if (action === "refresh" && config.suffix === "direct-entry" && !draft.sharedSaved) {
+    return sharedVoucherAction("edit");
+  }
+  if (["new", "refresh"].includes(action) || (action === "delete" && !draft.sharedSaved && !sharedVoucherPending)) {
+    config.clear();
+    sharedStatus = "";
+    if (config.suffix === "expense-entry") return refreshSharedWorkspace("Accounts");
+    return render();
+  }
+  if (action === "delete" && !value && !sharedVoucherPending) {
+    return openModal("Reverse voucher", "Enter the reason for reversing this posting.",
+      '<label><span>Reason</span><input name="reason" maxlength="500" required /></label>', "Reverse", "sharedVoucherReversal");
+  }
+  sharedBusy = true;
+  try {
+    if (action === "edit" && !value) {
+      const { vouchers } = await sharedRequest(config.path);
+      if (!vouchers.length) {
+        sharedStatus = "No shared vouchers have been posted.";
+        return render();
+      }
+      const options = vouchers.map((record) => `<option value="${escapeHtml(record.id)}">${escapeHtml(record.entryNo || record.voucherNo || record.refNo || record.id)} · ${escapeHtml(record.date)}${record.reversal ? " · Reversed" : ""}</option>`).join("");
+      return openModal("Open voucher", "Choose a posted voucher.",
+        `<label><span>Voucher</span><select name="id">${options}</select></label>`, "Open", "openSharedVoucher");
+    }
+    let result;
+    if (action === "edit") {
+      result = await sharedRequest(`${config.path}/${encodeURIComponent(value)}`);
+    } else {
+      if (action === "save" && draft.sharedSaved) throw new Error("Choose Refresh to start a new voucher.");
+      if (!sharedVoucherPending) {
+        const { id, lines, ...header } = draft;
+        if (header.suggestedEntryNo === header.entryNo) header.entryNo = "";
+        sharedVoucherPending = { action, view: accountView,
+          url: action === "delete" ? `${config.path}/${encodeURIComponent(id)}/reverse` : config.path,
+          body: action === "delete" ? { reason: value } : structuredClone({ id, header, lines }) };
+      }
+      result = await sharedRequest(sharedVoucherPending.url, "POST", sharedVoucherPending.body);
+      sharedVoucherPending = null;
+    }
+    config.open(result.voucher);
+    sharedStatus = result.voucher.reversal ? "Shared voucher reversed." : "Shared voucher saved.";
+  } catch (error) {
+    if ([400, 403, 404, 409, 413, 415].includes(error.status)) sharedVoucherPending = null;
+    sharedStatus = sharedVoucherPending ? `${error.message} Retry the same action to confirm the voucher.` : error.message;
+  } finally {
+    sharedBusy = false;
+  }
+  render();
+}
 let sharedJournalSaved = false;
 let sharedOpeningPending = null;
 let sharedPurchaseVariantPending = null;
 let sharedDiamondSalePending = null;
 let sharedCashLedgerRows = [];
+let sharedAccountLedgerRows = [];
+let sharedAccountLedgerByName = new Map();
+
+function sharedAccountLedgerView(view = active) {
+  return (view === "Accounts" && accountView === "Account Ledger") ||
+    (view === "Financial Reports" && selectedFinancialReport === "Ledger");
+}
 let sharedPendingWorkTags = [];
 let loadedOpeningDate = "";
 
@@ -42,13 +184,80 @@ async function sharedRequest(path, method = "GET", body) {
 
 function sharedScreenConnected(view = active) {
   const isAdmin = sharedStaff?.role === "admin";
-  return (view === "Sales" && ["Sales Invoice", "Sales Return", "DMD Sales WholeSales", "DMD Return/DMD OP"].includes(salesView)) ||
+  return view === "Dashboard" || (view === "Sales" && ["Sales Invoice", "Sales Return", "DMD Sales WholeSales", "DMD Return/DMD OP"].includes(salesView)) ||
     (view === "Stock" && stockView === "Stock Register") ||
-    (isAdmin && (view === "Management" || (view === "Stock" && stockView === OPENING_STOCK_VIEW) ||
+    (isAdmin && (sharedOrderScreen(view) || view === "Management" || view === "Schemes" || Boolean(sharedReportScope(view)) ||
+      (view === "Utilities" && UTILITY_ITEMS.includes(utilityView)) ||
+      (view === "Financial Reports" && !selectedFinancialReport) || (view === "Stock" && stockView === OPENING_STOCK_VIEW) ||
       (view === "Financial Reports" && selectedFinancialReport === "Cash Book") ||
-      (view === "Accounts" && accountView === "Journal Voucher") ||
-      (view === "Barcode" && ["Barcode Entry", "Barcode Edit"].includes(barcodeView)) ||
+      sharedAccountLedgerView(view) || (view === "Accounts" && (["Journal Voucher", "PDC Transactions"].includes(accountView) || sharedVoucherConfig())) ||
+      (view === "Barcode" && BARCODE_ITEMS.includes(barcodeView)) ||
       (view === "Purchase" && (purchaseView === "Purchase Invoice" || sharedPurchaseVariantView())) || Boolean(sharedStockDocumentKind(view))));
+}
+
+function sharedOrderScreen(view = active) {
+  return view === "Sales" && ["Sales Order", "Additional Order Advance", "Order Advance Refund"].includes(salesView);
+}
+
+let sharedOrderPending = null;
+async function loadSharedOrders() {
+  const draft = state.salesOrders?.[0];
+  const { orders, movements } = await sharedRequest("/api/pilot/sales-orders");
+  state.salesOrders = orders.map((order) => normalizeBill({ ...order, sharedOrder: true }));
+  if (draft?.sharedOrder && !draft.saved) state.salesOrders.unshift(draft);
+  state.orderAdvances = movements.filter(({ type }) => type === "advance");
+  state.orderAdvanceRefunds = movements.filter(({ type }) => type === "refund");
+}
+
+async function writeSharedOrder(action) {
+  if (sharedBusy) return;
+  const refund = action.endsWith("refund");
+  const movement = /^(save|delete)-order-(advance|refund)$/.test(action);
+  const draft = refund ? orderAdvanceRefundDraft : orderAdvanceDraft;
+  sharedBusy = true;
+  try {
+    if (sharedOrderPending && sharedOrderPending.action !== action) throw new Error("Retry the pending order action first.");
+    if (!sharedOrderPending) {
+      let body;
+      if (movement) {
+        const order = findSalesOrderForAdvance(draft.pickOrder);
+        if (!order?.saved) throw new Error("Retrieve a saved sales order first.");
+        if (action.startsWith("delete")) {
+          const record = orderAdvanceRecords(order, refund ? "refund" : "advance")[0];
+          if (!record) throw new Error("No saved record found for this order.");
+          if (!window.confirm("Reverse the latest saved order advance entry?")) return;
+          body = { action: "reverse", id: record.id };
+        } else body = { action: "movement", id: crypto.randomUUID(), orderId: order.id, type: refund ? "refund" : "advance", draft };
+      } else {
+        const order = structuredClone(captureSalesHeaderFields());
+        if (!order) throw new Error("Select an order first.");
+        if (action === "finish-sales-order") Object.assign(order, { status: "Finished", finished: true, closedDate: new Date().toLocaleDateString("en-GB") });
+        capturePendingStockEntry(order);
+        body = { action: "save", requestId: crypto.randomUUID(), order };
+      }
+      sharedOrderPending = { action, body: structuredClone(body) };
+    }
+    const result = await sharedRequest("/api/pilot/sales-orders", "POST", sharedOrderPending.body);
+    if (result.order) state.salesOrders = state.salesOrders.filter(({ id }) => id !== result.order.id);
+    await loadSharedOrders();
+    sharedOrderPending = null;
+    if (result.order) {
+      const index = state.salesOrders.findIndex(({ id }) => id === result.order.id);
+      if (index >= 0) state.salesOrders.unshift(...state.salesOrders.splice(index, 1));
+      if (action !== "finish-sales-order") newSalesRecord({ afterSave: true });
+    }
+    if (result.movement) {
+      if (refund) orderAdvanceRefundDraft = defaultOrderAdvanceDraft("refund");
+      else orderAdvanceDraft = defaultOrderAdvanceDraft("advance");
+    }
+    sharedStatus = action.startsWith("delete") ? "Order advance entry reversed." : "Shared order entry saved.";
+  } catch (error) {
+    if ([400, 403, 404, 409].includes(error.status)) sharedOrderPending = null;
+    sharedStatus = sharedOrderPending ? `${error.message} Retry the same order action.` : error.message;
+  } finally {
+    sharedBusy = false;
+    render();
+  }
 }
 
 const sharedDiamondPaths = { "Diamond Purchase": "diamond", "Diamond Purchase Return": "diamond-return", "DMD Stone Purchase": "stone" };
@@ -62,8 +271,17 @@ function sharedStockDocumentKind(view = active) {
   if (view === "Stock" && stockView === "Item Transfer") return "item-transfer";
   if (view === "Stock" && stockView === "Gold Deposit") return "gold-deposit";
   if (view === "Stock" && stockView === "Gold Withdrawal") return "gold-withdrawal";
+  if (view === "Work Orders" && workOrderView === "Refining") return ({ "Refinery Issue": "refinery-issue",
+    "Refinery Return": "refinery-return", "Refinery Final Return": "refinery-final",
+    "Melting Issue": "melting-issue", "Melting Return": "melting-return" })[refineryView] || "";
+  if (view === "Work Orders" && workOrderView === "Complimentary Item") return complimentaryView === "Complimentary Item Issue" ? "complimentary-issue" : "complimentary-purchase";
+  if (view === "Work Orders" && workOrderView === "Service / Job") return serviceWorkView === "Close Service / Job" ? "service-close" : "service-new";
   if (view === "Work Orders" && workOrderView === "Sample") return sampleWorkView === "Sample Return" ? "sample-return" : "sample-issue";
+  if (view === "Work Orders" && workOrderView === "Jeweller" && smithWorkView === "Jeweller") return "jeweller-work";
+  if (view === "Work Orders" && workOrderView === "Jeweller" && smithWorkView === "Cash for Weight Jeweller") return "cash-weight-jeweller";
   if (view === "Work Orders" && workOrderView === "Polishing") return "polishing-work";
+  if (view === "Work Orders" && workOrderView === "Smith" && smithWorkView === "Smith") return "smith-work";
+  if (view === "Work Orders" && workOrderView === "Smith" && smithWorkView === "Cash for Weight Smith") return "cash-weight-smith";
   return "";
 }
 
@@ -72,8 +290,37 @@ function sharedGoldKind(kind) {
 }
 
 function sharedWorkConfig(kind) {
-  const name = { "sample-issue": "sampleIssue", "sample-return": "sampleReturn", "polishing-work": "polishing" }[kind];
+  if (kind === "complimentary-purchase") return {
+    get: () => complimentaryPurchaseDraft, set: (record) => { complimentaryPurchaseDraft = record; }, fresh: defaultComplimentaryPurchase
+  };
+  if (kind === "complimentary-issue") return {
+    get: () => complimentaryIssueDraft, set: (record) => { complimentaryIssueDraft = record; }, fresh: defaultComplimentaryIssue
+  };
+  const name = { "sample-issue": "sampleIssue", "sample-return": "sampleReturn", "polishing-work": "polishing",
+    "smith-work": "smith", "cash-weight-smith": "cashSmith", "jeweller-work": "jeweller", "cash-weight-jeweller": "cashJeweller",
+    "refinery-issue": "refineryIssue", "refinery-return": "refineryReturn", "refinery-final": "refineryFinal", "melting-issue": "meltingIssue", "melting-return": "meltingReturn",
+    "service-new": "serviceNew", "service-close": "serviceClose" }[kind];
   return name ? { name, ...operationalConfig(name) } : null;
+}
+
+function applySharedPartyWorkRecords({ smithRecords, smithCashRecords, jewellerRecords, jewellerCashRecords, refineryIssues, refineryReturns, refineryFinals, meltingIssues, meltingReturns, serviceJobs, serviceClosures, complimentaryStock }) {
+  const asRecords = (documents) => documents.map(({ id, header, lines, postedAt }) => ({
+    ...header, id, lines, createdAt: postedAt
+  }));
+  if (smithRecords) state.smithWorkOrders = asRecords(smithRecords);
+  if (smithCashRecords) state.cashWeightSmiths = asRecords(smithCashRecords);
+  if (jewellerRecords) state.jewellerWorkOrders = asRecords(jewellerRecords);
+  if (jewellerCashRecords) state.cashWeightJewellers = asRecords(jewellerCashRecords);
+  if (refineryIssues) state.refineryIssues = asRecords(refineryIssues);
+  if (refineryReturns) state.refineryReturns = asRecords(refineryReturns);
+  if (refineryFinals) state.refineryFinalReturns = asRecords(refineryFinals);
+  if (meltingIssues) state.meltingIssues = asRecords(meltingIssues);
+  if (meltingReturns) state.meltingReturns = asRecords(meltingReturns);
+  if (serviceJobs) state.serviceJobs = serviceJobs.map(({ id, header, lines, postedAt, jobStatus, pending }) => ({
+    ...header, id, lines, createdAt: postedAt, jobStatus, sharedPending: pending.jobs > 0
+  }));
+  if (serviceClosures) state.serviceClosures = asRecords(serviceClosures);
+  if (complimentaryStock) state.complimentaryStock = complimentaryStock;
 }
 
 async function lockSharedWorkspace() {
@@ -100,6 +347,28 @@ async function refreshSharedWorkspace(view = active) {
     return;
   }
   if (sharedBusy || !sharedStaff) return;
+  if (sharedSchemePending && (view !== "Schemes" || schemeView !== sharedSchemePending.view)) {
+    active = "Schemes";
+    schemeView = sharedSchemePending.view;
+    sharedStatus = "Retry the pending scheme entry before leaving this screen.";
+    render();
+    return;
+  }
+  if (sharedPdcPending && (view !== "Accounts" || accountView !== "PDC Transactions" || pdcView !== sharedPdcPending.view)) {
+    active = "Accounts";
+    accountView = "PDC Transactions";
+    pdcView = sharedPdcPending.view;
+    sharedStatus = "Retry the pending cheque transaction before leaving this screen.";
+    render();
+    return;
+  }
+  if (sharedVoucherPending && (view !== "Accounts" || accountView !== sharedVoucherPending.view)) {
+    active = "Accounts";
+    accountView = sharedVoucherPending.view;
+    sharedStatus = "Retry the pending voucher action before leaving this screen.";
+    render();
+    return;
+  }
   if (sharedPurchaseVariantPending && (view !== "Purchase" || purchaseView !== sharedPurchaseVariantPending.view)) {
     active = "Purchase";
     purchaseView = sharedPurchaseVariantPending.view;
@@ -110,7 +379,23 @@ async function refreshSharedWorkspace(view = active) {
   if (sharedStockDocumentPending && sharedStockDocumentPending.kind !== sharedStockDocumentKind(view)) {
     if (sharedWorkConfig(sharedStockDocumentPending.kind)) {
       active = "Work Orders";
-      workOrderView = sharedStockDocumentPending.kind === "polishing-work" ? "Polishing" : "Sample";
+      workOrderView = { "polishing-work": "Polishing", "smith-work": "Smith", "cash-weight-smith": "Smith", "jeweller-work": "Jeweller", "cash-weight-jeweller": "Jeweller" }[sharedStockDocumentPending.kind] || "Sample";
+      if (/^(refinery|melting)-/.test(sharedStockDocumentPending.kind)) {
+        workOrderView = "Refining";
+        refineryView = { "refinery-issue": "Refinery Issue", "refinery-return": "Refinery Return",
+          "refinery-final": "Refinery Final Return", "melting-issue": "Melting Issue",
+          "melting-return": "Melting Return" }[sharedStockDocumentPending.kind];
+      }
+      if (sharedStockDocumentPending.kind.startsWith("complimentary-")) {
+        workOrderView = "Complimentary Item";
+        complimentaryView = sharedStockDocumentPending.kind === "complimentary-issue" ? "Complimentary Item Issue" : "Complimentary Item Purchase";
+      }
+      if (sharedStockDocumentPending.kind.startsWith("service-")) {
+        workOrderView = "Service / Job";
+        serviceWorkView = sharedStockDocumentPending.kind === "service-close" ? "Close Service / Job" : "New Service / Job";
+      }
+      if (workOrderView === "Jeweller") smithWorkView = sharedStockDocumentPending.kind === "cash-weight-jeweller" ? "Cash for Weight Jeweller" : "Jeweller";
+      if (workOrderView === "Smith") smithWorkView = sharedStockDocumentPending.kind === "cash-weight-smith" ? "Cash for Weight Smith" : "Smith";
       sampleWorkView = sharedStockDocumentPending.kind === "sample-return" ? "Sample Return" : "Sample Issue";
     } else if (sharedStockDocumentPending.kind === "purchase-return") {
       active = "Purchase";
@@ -125,14 +410,14 @@ async function refreshSharedWorkspace(view = active) {
     render();
     return;
   }
-  if (sharedSalePending && (view !== "Sales" || salesView !== (sharedSalePending.originalSaleId ? "Sales Return" : "Sales Invoice"))) {
+  if (sharedSalePending && (view !== "Sales" || salesView !== sharedSalePendingView)) {
     active = "Sales";
-    salesView = sharedSalePending.originalSaleId ? "Sales Return" : "Sales Invoice";
+    salesView = sharedSalePendingView;
     sharedStatus = "Retry Save to confirm the pending invoice before leaving it.";
     render();
     return;
   }
-  if (sharedPurchasePending && (view !== "Purchase" || purchaseView !== "Purchase Invoice")) {
+  if ((sharedPurchasePending || sharedPurchaseReversal) && (view !== "Purchase" || purchaseView !== "Purchase Invoice")) {
     active = "Purchase";
     purchaseView = "Purchase Invoice";
     sharedStatus = "Retry Save to confirm the pending purchase before leaving it.";
@@ -141,7 +426,68 @@ async function refreshSharedWorkspace(view = active) {
   }
   sharedBusy = true;
   try {
+    const reportScope = sharedReportScope(view);
+    if (reportScope && sharedStaff.role === "admin") {
+      active = view;
+      await loadSharedReportSources(reportScope);
+      sharedStatus = "";
+      return;
+    }
     if (sharedStaff.role === "admin") applySharedMasters(await sharedRequest("/api/pilot/masters"));
+    if (["Dashboard", "Sales", "Purchase", "Barcode"].includes(view)) {
+      const { rate } = await sharedRequest("/api/pilot/shared-rate");
+      state.rates = rate ? [{ type: "Gold", grade: "22K", price: rate.ratePaise / 100 }] : [];
+    }
+    if (view === "Utilities" && sharedStaff.role === "admin") {
+      if (utilityView === "Day Lock") {
+        const { lock } = await sharedRequest("/api/pilot/day-lock");
+        state.utilities.dayLock = lock;
+        if (lock.locked) dayLockDraft = { ...dayLockDraft, from: lock.from, to: lock.to, user: lock.user };
+      } else if (utilityView === "Backup & Restore") {
+        ({ configured: sharedRecoveryConfigured } = await sharedRequest("/api/pilot/backup-restore"));
+      } else if (utilityView === "System Diagnostics") {
+        sharedDiagnostics = null;
+        ({ diagnostics: sharedDiagnostics } = await sharedRequest("/api/pilot/diagnostics"));
+      } else if (utilityView === "Audit & Event Logs") {
+        sharedAuditEvents = null;
+        ({ events: sharedAuditEvents } = await sharedRequest("/api/pilot/audit-events"));
+      } else if (utilityView === "Data Integrity Check") {
+        sharedReconciliation = null;
+        ({ reconciliation: sharedReconciliation } = await sharedRequest("/api/pilot/reconciliation"));
+      }
+    }
+    if (view === "Schemes" && sharedStaff.role === "admin") {
+      active = view;
+      await loadSharedSchemes();
+      if (!sharedSchemePending) sharedStatus = "";
+      return;
+    }
+    if (view === "Accounts" && accountView === "PDC Transactions" && sharedStaff.role === "admin") {
+      active = view;
+      await loadSharedPdcRecords();
+      if (!sharedPdcPending) sharedStatus = "";
+      return;
+    }
+    if (sharedStaff.role === "admin" && sharedAccountLedgerView(view)) {
+      active = view;
+      sharedAccountLedgerRows = [];
+      sharedAccountLedgerByName = new Map();
+      const { rows } = await sharedRequest("/api/pilot/account-ledger");
+      for (const { account, date, reference, particular, debitPaise, creditPaise } of rows) {
+        const key = account.trim().toLowerCase();
+        const row = { account, date: formatDisplayDate(date), sortDate: date, vouNo: reference,
+          particular, debit: debitPaise / 100, credit: creditPaise / 100 };
+        sharedAccountLedgerRows.push(row);
+        if (!sharedAccountLedgerByName.has(key)) sharedAccountLedgerByName.set(key, []);
+        sharedAccountLedgerByName.get(key).push(row);
+      }
+      sharedStatus = "";
+      return;
+    }
+    if (view === "Accounts" && accountView === "Expense Entry" && sharedStaff.role === "admin" && !expenseEntryDraft?.entryNo) {
+      const { nextEntryNo } = await sharedRequest("/api/pilot/vouchers/expense");
+      Object.assign(expenseEntryRecord(), { entryNo: nextEntryNo, suggestedEntryNo: nextEntryNo });
+    }
     if (view === "Financial Reports" && selectedFinancialReport === "Cash Book" && sharedStaff.role === "admin") {
       active = view;
       sharedCashLedgerRows = [];
@@ -151,7 +497,8 @@ async function refreshSharedWorkspace(view = active) {
     }
     if (view === "Sales" && sharedScreenConnected(view)) {
       state.parties = (await sharedRequest("/api/pilot/customers")).customers;
-      if (!["DMD Sales WholeSales", "DMD Return/DMD OP"].includes(salesView)) await loadSharedSales();
+      if (sharedOrderScreen(view)) await loadSharedOrders();
+      else if (!["DMD Sales WholeSales", "DMD Return/DMD OP"].includes(salesView)) await loadSharedSales();
     }
     if (view === "Purchase" && sharedScreenConnected(view)) {
       if (purchaseView === "Purchase Return") {
@@ -159,7 +506,7 @@ async function refreshSharedWorkspace(view = active) {
         state.bills = [sharedReturnDraft];
       } else if (!sharedPurchaseVariantView()) {
         if (!sharedPurchaseDraft) newSharedPurchase();
-        state.bills = [sharedPurchaseDraft];
+        await loadSharedPurchases();
       }
     }
     if (view === "Stock" && stockView === "Stock Adjustments" && !stockAdjustmentDraft) {
@@ -168,8 +515,10 @@ async function refreshSharedWorkspace(view = active) {
     const goldKind = sharedStockDocumentKind(view);
     const workConfig = sharedWorkConfig(goldKind);
     if (workConfig && sharedStaff.role === "admin") {
-      const { nextEntryNo, pendingTags } = await sharedRequest(`/api/pilot/stock-documents/${goldKind}`);
+      const options = await sharedRequest(`/api/pilot/stock-documents/${goldKind}`);
+      const { nextEntryNo, pendingTags } = options;
       sharedPendingWorkTags = pendingTags;
+      applySharedPartyWorkRecords(options);
       if (!workConfig.get() || workConfig.get().sharedNew) {
         workConfig.set({ ...workConfig.fresh(), entryNo: nextEntryNo, suggestedEntryNo: nextEntryNo });
       }
@@ -181,7 +530,8 @@ async function refreshSharedWorkspace(view = active) {
         config.set({ ...config.fresh(), entryNo: nextEntryNo, suggestedEntryNo: nextEntryNo });
       }
     }
-    const result = await sharedRequest("/api/pilot/stock-register");
+    const barcodeListView = view === "Barcode" && ["Barcode List", "Barcode Printing"].includes(barcodeView);
+    const result = await sharedRequest(barcodeListView ? "/api/pilot/stock-register?barcodeDetails=1" : "/api/pilot/stock-register");
     sharedStock = result.stock;
     state.stock = sharedStock;
     active = view;
@@ -214,6 +564,20 @@ async function startSharedWorkspace() {
     state.sampleIssues = [];
     state.sampleReturns = [];
     state.polishingEntries = [];
+    state.smithWorkOrders = [];
+    state.cashWeightSmiths = [];
+    state.jewellerWorkOrders = [];
+    state.cashWeightJewellers = [];
+    state.refineryIssues = [];
+    state.refineryReturns = [];
+    state.refineryFinalReturns = [];
+    state.meltingIssues = [];
+    state.meltingReturns = [];
+    state.serviceJobs = [];
+    state.serviceClosures = [];
+    state.complimentaryPurchases = [];
+    state.complimentaryIssues = [];
+    state.complimentaryStock = [];
     state.openingStockEntries = [];
     state.directPurchases = [];
     state.directPurchaseReturns = [];
@@ -283,7 +647,7 @@ async function sharedDiamondSaleAction(action, value = "") {
     }
     if (["edit-current-bill", "previous-bill", "next-bill"].includes(action)) {
       const { documents } = await sharedRequest(route);
-      if (action === "edit-current-bill" && documents.length) {
+      if (["edit-current-bill", "edit-complimentary-purchase", "edit-complimentary-issue", "find-refinery-final", "find-melting-return", "find-service-job"].includes(action) && documents.length) {
         const options = documents.map(({ id, header, reversal }) =>
           `<option value="${escapeHtml(id)}">${escapeHtml([header.date, header.customer, id, reversal && "Reversed"].filter(Boolean).join(" · "))}</option>`).join("");
         return openModal(`Open ${label}`, "", `<label><span>Invoice</span><select name="documentId">${options}</select></label>`,
@@ -705,7 +1069,12 @@ function sharedBarcodeHistoryPanel() {
     "smith-transfer-out": "Transfer to Smith", "smith-transfer-in": "Return from Smith",
     "smith-transfer-out-reversal": "Transfer to Smith reversal", "smith-transfer-in-reversal": "Return from Smith reversal",
     "stock-adjustment": "Stock adjustment", "stock-adjustment-reversal": "Stock adjustment reversal",
+    "refinery-issue": "Refinery issue", "refinery-issue-reversal": "Refinery issue reversal",
+    "melting-issue": "Melting issue", "melting-issue-reversal": "Melting issue reversal",
+    "melting-output": "Melting output", "melting-output-reversal": "Melting output reversal",
+    "refinery-output": "Refinery output", "refinery-output-reversal": "Refinery output reversal",
     "work-issue": "Work order issue", "work-return": "Work order return",
+    "work-issue-reversal": "Work order issue reversal", "work-return-reversal": "Work order return reversal",
     "weight-correction": "Weight correction", "weight-correction-reversal": "Weight correction reversal" };
   const reversed = new Set(sharedBarcodeHistory.filter(({ kind }) => kind === "barcode-edit-reversal").map(({ id }) => id));
   const latestEdit = sharedStaff?.role === "admin" && [...sharedBarcodeHistory].reverse()
@@ -859,11 +1228,31 @@ function showSharedStockDocument(document) {
   const { id, kind, header, lines, reversal } = document;
   const work = sharedWorkConfig(kind);
   if (work) {
-    work.set({ ...header, id, type: header.movement, lines, stones: document.stones, saved: true });
+    work.set({ ...header, id, type: kind.startsWith("service-") ? (kind === "service-close" ? "Close" : "New") : header.movement,
+      ...(kind === "service-new" && !reversal && { jobStatus: document.jobStatus }), lines, stones: document.stones, saved: true,
+      reversal, sharedFinancials: document.financials });
+    if (kind.startsWith("complimentary-")) {
+      const balances = (document.stockBalances || []).map(({ itemName, balance, unit }) => `${itemName}: ${numericValue(balance, 2)} ${unit}`);
+      sharedStatus = `${header.entryNo} ${reversal ? "reversed" : "saved"}. Stock balance: ${balances.join(", ")}.`;
+      return;
+    }
+    if (kind.startsWith("service-")) {
+      sharedStatus = `${header.entryNo} ${reversal ? "reversed" : "saved"}. Job status: ${document.jobStatus}. Current balance: ${money(document.currentBalance)}.`;
+      return;
+    }
+    if (/^(refinery|melting)-/.test(kind)) {
+      const returned = document.returnedWeight === undefined ? "" : ` Returned gold: ${grams(document.returnedWeight)}.`;
+      sharedStatus = `${header.entryNo} ${reversal ? "reversed" : "saved"}. Pending issue weight: ${grams(document.pendingWeight)}.${returned}`;
+      return;
+    }
+    if (["cash-weight-smith", "cash-weight-jeweller"].includes(kind)) {
+      sharedStatus = `${header.entryNo} ${reversal ? "reversed" : "saved"}. Current ${header.partyType || (kind === "cash-weight-jeweller" ? "Jeweller" : "Smith")} weight balance: ${grams(document.currentWeight)}.`;
+      return;
+    }
     const pending = (document.orders || []).reduce((sum, { reconciliation }) => ({
       count: sum.count + reconciliation.pending.count, net: sum.net + reconciliation.pending.netUnits
     }), { count: 0, net: 0 });
-    sharedStatus = `${header.entryNo} saved. Pending across linked issues: ${pending.count} barcode(s), ${grams(pending.net / 10000)} net.`;
+    sharedStatus = `${header.entryNo} ${reversal ? "reversed" : "saved"}. Pending across linked issues: ${pending.count} barcode(s), ${grams(pending.net / 10000)} net.`;
     return;
   }
   if (sharedGoldKind(kind)) {
@@ -889,11 +1278,29 @@ function showSharedStockDocument(document) {
 
 function sharedStockDocumentPayload(kind) {
   const work = sharedWorkConfig(kind);
+  if (work && kind.startsWith("complimentary-")) {
+    const record = work.get();
+    const header = Object.fromEntries(["entryNo", "refNo", "date", "time", "mode", "partyId", "partyName", "address",
+      "preparedBy", "issueType", "invoiceNo", "remarks", "addition", "discount"].map((key) => [key, record[key]]));
+    if (record.suggestedEntryNo === header.entryNo) header.entryNo = "";
+    const lines = record.lines.filter((line) => line.itemName || line.quantity).map(({ id, ...line }) => line);
+    return { id: record.id, header, lines, stones: [] };
+  }
   if (work) {
     const record = captureOperationalPending(work.name, structuredClone(work.get()));
     validateOperationalRecord(work.name, record);
     const header = Object.fromEntries(["entryNo", "refNo", "date", "time", "remarks", "jewellerName", "jewellerCode",
-      "preparedBy", "sampleCode", "partyName", "movement", "hasParty", "selectJeweller", "showRate"].map((key) => [key, record[key]]));
+      "preparedBy", "sampleCode", "partyName", "movement", "hasParty", "selectJeweller", "showRate",
+      "smithCode", "smithName", "transType", "paymentMode", "taxable", "skipStone", "itemTouch", "postOnlyMc",
+      "gstPct", "addition", "discount", "cashPayment", "jewellerChecked", "exportEnabled", "autoBarcode", "ledgerPost", "mode", "partyCode", "cashBank", "cashBankCode", "onAccount",
+      "refinerName", "pendingIssueId", "metalType", "issueType", "remark", "expectedTouch", "refinerCharge", "cashPaid", "sourceJobId", "dueDays", "dueDate", "salesMan",
+      "jobStatus", "partyAccount", "place", "contactNo", "approxAmount", "advance"]
+      .map((key) => [key, record[key]]));
+    if (["cash-weight-smith", "cash-weight-jeweller"].includes(kind)) {
+      const selector = kind === "cash-weight-jeweller" ? '[data-cash-jeweller-field="cashBank"]' : '[data-cash-smith-field="cashBank"]';
+      const account = document.querySelector(selector);
+      if (account) header.cashBank = account.value;
+    }
     if (record.suggestedEntryNo === header.entryNo) header.entryNo = "";
     const activeRows = (rows = []) => rows.filter((line) => line.active !== false).map(({ id, ...line }) => line);
     return { id: record.id, header: { ...header, movement: header.movement || "Issue" },
@@ -932,20 +1339,27 @@ function sharedStockDocumentPayload(kind) {
 function setupSharedStockDocumentFields(kind) {
   const work = sharedWorkConfig(kind);
   if (work) {
-    const shell = document.querySelector(".sample-work-shell");
+    const shell = document.querySelector(kind.startsWith("complimentary-") ? ".complimentary-shell" : kind.startsWith("service-") ? ".service-job-shell" : /^(refinery|melting)-/.test(kind) ? ".refinery-work-shell" :
+      ["smith-work", "cash-weight-smith", "jeweller-work", "cash-weight-jeweller"].includes(kind) ? ".smith-work-shell" : ".sample-work-shell");
     if (work.get()?.saved || sharedStockDocumentPending) {
-      shell?.querySelectorAll("input, select, textarea, .mini-danger, .grid-add-button").forEach((control) => { control.disabled = true; });
+      const source = kind === "service-close" && document.querySelector("[data-service-source]");
+      if (source) source.disabled = true;
+      shell?.querySelectorAll("input, select, textarea, .mini-danger, .line-delete, .row-remove, .grid-add-button").forEach((control) => { control.disabled = true; });
       shell?.addEventListener("dblclick", (event) => event.stopImmediatePropagation(), true);
       return;
     }
+    if (kind.startsWith("complimentary-") || ["cash-weight-smith", "cash-weight-jeweller", "refinery-return", "refinery-final", "melting-return", "service-new", "service-close"].includes(kind)) return;
     const barcode = shell?.querySelector('.classic-entry-grid [data-line-field="barcode"]');
-    barcode?.addEventListener("input", () => {
+    const isReturning = () => kind === "sample-return" || work.get()?.movement === "Return" ||
+      (["smith-work", "jeweller-work"].includes(kind) && barcode?.closest("tr")?.querySelector('[data-line-field="mode"]')?.value === "IN");
+    const candidates = () => isReturning() ? sharedPendingWorkTags :
+      sharedStock.filter((tag) => tag.qty === 1 && !tag.diamond && tag.status === "Available");
+    const autofill = () => {
       const code = barcode.value.trim().toUpperCase();
-      const returning = kind === "sample-return" || work.get()?.movement === "Return";
-      const item = returning ? sharedPendingWorkTags.find((tag) => tag.barcode === code) :
-        sharedStock.find((tag) => tag.barcode === code && tag.qty === 1 && !tag.diamond && tag.status === "Available");
-      if (!item) return;
       const row = barcode.closest("tr");
+      const returning = isReturning();
+      const item = candidates().find((tag) => tag.barcode === code);
+      if (!item) return;
       const values = { qty: 1, itemId: item.itemId, itemName: item.itemName,
         gross: returning ? item.grossUnits / 10000 : item.gross,
         stone: returning ? item.stoneUnits / 10000 : item.stone };
@@ -953,9 +1367,17 @@ function setupSharedStockDocumentFields(kind) {
         const field = row.querySelector(`[data-line-field="${key}"]`);
         if (field) field.value = value ?? "";
       }
-      if (kind === "polishing-work") updatePolishingPreview(row, readPolishingEntryLine(row));
+      if (kind === "refinery-issue") updateRefineryIssuePreview(row, readRefineryIssueEntryLine(row));
+      else if (kind === "melting-issue") updateMeltingIssuePreview(row, readMeltingIssueEntryLine(row));
+      else if (kind === "smith-work") updateSmithWorkPreview(row, readSmithWorkEntryLine(row));
+      else if (kind === "jeweller-work") updateJewellerWorkPreview(row, readJewellerWorkEntryLine(row));
+      else if (kind === "polishing-work") updatePolishingPreview(row, readPolishingEntryLine(row));
       else updateSamplePreview(row, readSampleEntryLine(row));
-    });
+    };
+    barcode?.addEventListener("input", autofill);
+    barcode?.addEventListener("change", autofill);
+    bindBarcodeSuggestions(barcode, candidates);
+    if (["smith-work", "jeweller-work"].includes(kind)) shell?.querySelector('[data-line-field="mode"]')?.addEventListener("change", autofill);
     return;
   }
   if (sharedGoldKind(kind)) {
@@ -996,7 +1418,7 @@ function setupSharedStockDocumentFields(kind) {
     });
   }
   const barcode = shell.querySelector('[data-line-field="barcode"]');
-  barcode?.addEventListener("input", () => {
+  const autofill = () => {
     const row = barcode.closest("tr");
     const code = barcode.value.trim().toUpperCase();
     const item = sharedStock.find((stock) => stock.barcode === code && stock.qty > 0);
@@ -1006,7 +1428,10 @@ function setupSharedStockDocumentFields(kind) {
       const field = row.querySelector(`[data-line-field="${key}"]`);
       if (field) field.value = value;
     }
-  });
+  };
+  barcode?.addEventListener("input", autofill);
+  barcode?.addEventListener("change", autofill);
+  bindBarcodeSuggestions(barcode, () => sharedStock.filter(isAvailableGoldBarcode));
 }
 
 async function sharedStockDocumentAction(kind, action, reversalReason = "") {
@@ -1019,25 +1444,17 @@ async function sharedStockDocumentAction(kind, action, reversalReason = "") {
   const draft = work ? work.get() : sharedGoldKind(kind) ? operationalConfig(kind === "gold-deposit" ? "deposit" : "withdrawal").get() :
     isReturn ? sharedReturnDraft : kind === "item-transfer" ? itemTransferDraft : stockAdjustmentDraft;
   if (!draft) return;
-  if (action === "close-work-orders") return refreshSharedWorkspace("Dashboard");
-  if (work && action.startsWith("delete-")) {
-    if (!draft.saved) {
-      resetSharedStockDocument(kind);
-      return refreshSharedWorkspace();
-    }
-    sharedStatus = "Posted work documents are retained for audit.";
-    return render();
-  }
+  if (action === "close-work-orders" || action === "close-complimentary") return refreshSharedWorkspace("Dashboard");
   if (["close-billing", "close-stock-adjustment", "close-item-transfer-detail", "close-gold-deposit"].includes(action)) {
     stockView = "Stock Register";
     return refreshSharedWorkspace("Stock");
   }
   if (["refresh", "refresh-stock-adjustment", "transfer-new", "transfer-refresh", "refresh-gold-deposit", "refresh-gold-withdrawal",
-    "refresh-sample-issue", "refresh-sample-return", "refresh-polishing"].includes(action)) {
+    "refresh-sample-issue", "refresh-sample-return", "refresh-polishing", "refresh-smith-work", "refresh-cash-smith", "refresh-jeweller-work", "refresh-cash-jeweller", "refresh-refinery-issue", "refresh-refinery-return", "refresh-refinery-final", "refresh-melting-issue", "refresh-melting-return", "refresh-service-new", "refresh-service-close", "refresh-complimentary-purchase", "refresh-complimentary-issue"].includes(action)) {
     resetSharedStockDocument(kind);
     return refreshSharedWorkspace();
   }
-  if (["print-last-bill", "print-stock-adjustment", "print-gold-deposit", "print-sample", "print-polishing"].includes(action)) {
+  if (["print-last-bill", "print-stock-adjustment", "print-gold-deposit", "print-sample", "print-polishing", "print-smith-work", "print-cash-smith", "print-jeweller-work", "print-cash-jeweller", "print-service-job", "print-complimentary-purchase", "print-complimentary-issue"].includes(action)) {
     if (draft.saved && isReturn) openPrintModal();
     else if (draft.saved) window.print();
     return;
@@ -1049,7 +1466,13 @@ async function sharedStockDocumentAction(kind, action, reversalReason = "") {
     }
     return;
   }
-  const reversing = ["void-bill", "delete-stock-adjustment", "transfer-delete", "delete-gold-deposit", "delete-gold-withdrawal"].includes(action);
+  const reversing = ["void-bill", "delete-stock-adjustment", "transfer-delete", "delete-gold-deposit", "delete-gold-withdrawal",
+    "delete-sample-issue", "delete-sample-return", "delete-polishing", "delete-smith-work", "delete-cash-smith", "delete-jeweller-work", "delete-cash-jeweller", "delete-refinery-issue", "delete-refinery-return", "delete-refinery-final", "delete-melting-issue", "delete-melting-return", "delete-service-new", "delete-service-close", "delete-complimentary-purchase", "delete-complimentary-issue"].includes(action);
+  if (reversing && work && draft.reversal) return;
+  if (reversing && work && !draft.saved) {
+    resetSharedStockDocument(kind);
+    return refreshSharedWorkspace();
+  }
   if (reversing && draft.saved && !pending && !reversalReason) {
     openModal("Reverse shared document", "Enter the reason for reversing this stock movement.",
       input("reason", "Reason", "", "text", 'required maxlength="500"'),
@@ -1058,10 +1481,10 @@ async function sharedStockDocumentAction(kind, action, reversalReason = "") {
   }
   sharedBusy = true;
   try {
-    if (["edit-current-bill", "previous-bill", "next-bill", "transfer-previous", "transfer-next"].includes(action)) {
+    if (["edit-current-bill", "edit-complimentary-purchase", "edit-complimentary-issue", "find-refinery-final", "find-melting-return", "find-service-job", "previous-bill", "next-bill", "transfer-previous", "transfer-next"].includes(action)) {
       const { documents } = await sharedRequest(path);
       const index = documents.findIndex(({ id }) => id === draft.id);
-      if (action === "edit-current-bill" && documents.length) {
+      if (["edit-current-bill", "edit-complimentary-purchase", "edit-complimentary-issue", "find-refinery-final", "find-melting-return", "find-service-job"].includes(action) && documents.length) {
         const options = documents.map(({ id, header, reversal }) => {
           const label = [header.entryNo !== id && header.entryNo, header.reference, id, reversal ? "Reversed" : ""].filter(Boolean).join(" · ");
           return `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`;
@@ -1094,7 +1517,11 @@ async function sharedStockDocumentAction(kind, action, reversalReason = "") {
     sharedStockDocumentPending = null;
     showSharedStockDocument(result.document);
     state.stock = sharedStock = (await sharedRequest("/api/pilot/stock-register")).stock;
-    if (work) ({ pendingTags: sharedPendingWorkTags } = await sharedRequest(path));
+    if (work) {
+      const options = await sharedRequest(path);
+      sharedPendingWorkTags = options.pendingTags;
+      applySharedPartyWorkRecords(options);
+    }
   } catch (error) {
     if ([400, 403, 404, 409, 422].includes(error.status)) sharedStockDocumentPending = null;
     sharedStatus = sharedStockDocumentPending ? `${error.message} Retry the same action to confirm the result.` : error.message;
@@ -1110,17 +1537,21 @@ function sharedBillFromSale(sale) {
   const date = new Date(sale.postedAt);
   const exchange = sale.exchangeLines ?? [];
   const returns = sale.returnLines ?? [];
+  const { salesOrder = 0, ...adjustmentTotals } = sale.adjustmentsPaise ?? {};
   const lines = [...sale.lines, ...exchange, ...returns];
   const bill = normalizeBill({
     id: sale.id, entryNo: sale.id, billNo: sale.id, refNo: sale.originalSaleId || sale.id,
-    type: sale.originalSaleId ? "Return" : "Sale", date: date.toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" }),
+    type: sale.originalSaleId && !sale.lines.length ? "Return" : "Sale", date: date.toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" }),
     time: date.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" }), staffName: sale.postedBy,
     customerId: sale.customer?.id, customer: sale.customer?.name, phone: sale.customer?.phone, address: sale.customer?.address,
     rateSnapshot: [...new Set(lines.map((line) => line.rate))].join(", "),
     amount: sale.totalPaise / 100, paid: (sale.payment?.receivedPaise ?? 0) / 100, paymentBreakup,
     discount: (sale.discountPaise ?? 0) / 100, balance: (sale.payment?.balancePaise ?? sale.totalPaise) / 100,
     taxAmount: lines.reduce((sum, line) => sum + line.tax, 0),
-    totals: { flatDiscount: (sale.discountPaise ?? 0) / 100 },
+    adjustments: { coupon: (sale.couponPaise ?? 0) / 100, salesOrder: salesOrder / 100 },
+    totals: { ...Object.fromEntries(Object.entries(adjustmentTotals).map(([key, value]) => [key, value / 100])),
+      flatDiscount: (sale.discountPaise ?? 0) / 100, billAmountRoundOff: (sale.roundOffPaise ?? 0) / 100 },
+    ...sale.header,
     line: lines[0], sections: { sales: sale.lines, exchange, return: returns }
   });
   // Use the posted line snapshots, including their recorded rates and tax amounts.
@@ -1132,6 +1563,11 @@ function sharedBillFromSale(sale) {
   }
   bill.line = bill.sections.sales[0] || bill.sections.return[0];
   bill.sharedOriginalSaleId = sale.originalSaleId;
+  bill.sharedOrderAdvance = sale.orderAdvance;
+  bill.sharedPostedBy = sale.postedBy;
+  bill.notes = sale.notes ?? "";
+  bill.paymentMode = sale.paymentMode ?? "Cash";
+  bill.repostedAt = sale.repostedAt;
   bill.sharedReturnedBarcodes = sale.returnedBarcodes ?? [];
   bill.saved = true;
   bill.sharedReversal = sale.reversal;
@@ -1140,13 +1576,29 @@ function sharedBillFromSale(sale) {
 
 async function loadSharedSales() {
   const type = salesView === "Sales Return" ? "Return" : "Sale";
-  const current = state.bills[0]?.type === type ? state.bills[0] : null;
+  const inlineReturn = type === "Sale" && billingView === "Return" && state.bills[0]?.sharedOriginalSaleId;
+  const current = state.bills[0]?.type === type || inlineReturn ? state.bills[0] : null;
   const { sales } = await sharedRequest("/api/pilot/sales");
-  const records = sales.map(sharedBillFromSale);
+  const records = sales.filter((sale) => !sale.supersededBy).map(sharedBillFromSale);
   sharedReturnSources = records.filter((bill) => bill.type === "Sale" && !bill.sharedReversal &&
     bill.sections.sales.some(({ barcode }) => !bill.sharedReturnedBarcodes.includes(barcode)));
   state.bills = records.filter((bill) => bill.type === type);
-  if (sharedSalePending && state.bills.some((bill) => bill.id === sharedSalePending.id)) sharedSalePending = null;
+  if (inlineReturn && current.saved) state.bills.unshift(...records.filter(({ id }) => id === current.id));
+  if (sharedSalePending) {
+    const posted = records.find(({ id }) => id === sharedSalePending.id);
+    if (posted) {
+      sharedSalePending = null;
+      if (type === "Sale") {
+        sharedLastPrintedSale = posted.id;
+        newSalesRecord({ afterSave: true });
+        return;
+      }
+    }
+  }
+  if (type === "Sale" && !current) {
+    newSalesRecord({ afterSave: true });
+    return;
+  }
   if (current && !current.saved && !state.bills.some((bill) => bill.id === current.id)) state.bills.unshift(current);
   else if (current?.saved) {
     const index = state.bills.findIndex((bill) => bill.id === current.id);
@@ -1157,7 +1609,7 @@ async function loadSharedSales() {
     state.bills.push(normalizeBill({ id, type, billNo: id, date: new Date().toLocaleDateString("en-GB"),
       sections: { sales: [], exchange: [], return: [] } }));
   }
-  billingView = "Sales";
+  if (!inlineReturn) billingView = "Sales";
 }
 
 function pickSharedReturnSource(id) {
@@ -1170,6 +1622,10 @@ function pickSharedReturnSource(id) {
   bill.sections.return = original.sections.sales
     .filter(({ barcode }) => !original.sharedReturnedBarcodes.includes(barcode))
     .map((line) => ({ ...line, description: line.description || "From sales bill" }));
+  if (salesView === "Sales Invoice") {
+    if (!state.bills[0]?.saved) state.bills.shift();
+    billingView = "Return";
+  }
   state.bills.unshift(bill);
   closeModal();
   render();
@@ -1177,41 +1633,81 @@ function pickSharedReturnSource(id) {
 
 function newSharedPurchase() {
   const id = crypto.randomUUID();
-  sharedPurchaseDraft = normalizeBill({ id, type: "Purchase Invoice", billNo: id, entryNo: id,
+  sharedPurchaseDraft = normalizeBill({ id, type: "Purchase Invoice", billNo: "", entryNo: String(Date.now()).slice(-6),
     date: new Date().toLocaleDateString("en-GB"), sections: { sales: [], exchange: [], return: [] } });
-  state.bills = [sharedPurchaseDraft];
+  state.bills = [sharedPurchaseDraft, ...sharedPurchaseRecords];
+}
+
+function sharedBillFromPurchase(purchase) {
+  const header = purchase.header ?? {};
+  const { financials } = purchase;
+  return normalizeBill({
+    id: purchase.id, billNo: header.entryNo || purchase.id, entryNo: header.entryNo || purchase.id, refNo: header.refNo ?? purchase.reference,
+    type: "Purchase Invoice", customer: purchase.supplier, customerId: purchase.supplierId,
+    date: header.date || new Date(purchase.postedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" }),
+    time: header.time, staffName: header.preparedBy || purchase.postedBy, paymentMode: header.paymentMode,
+    itemCategory: header.itemCategory, address: purchase.address, phone: purchase.phone,
+    line: purchase.lines[0], sections: { sales: [], exchange: purchase.lines.map((line, index) => ({ ...line, id: `${purchase.id}-${index}` })), return: [] },
+    ...purchase.amounts, amount: financials?.invoiceTotal, paid: financials?.payment, balance: financials?.accountBalance,
+    taxAmount: financials?.gstVat, sharedPurchaseFinancials: financials, saved: true, reversal: purchase.reversal
+  });
 }
 
 function showSharedPurchase(purchase) {
-  sharedPurchaseDraft = normalizeBill({
-    id: purchase.id, billNo: purchase.id, entryNo: purchase.id, refNo: purchase.reference,
-    type: "Purchase Invoice", customer: purchase.supplier, customerId: purchase.supplierId,
-    date: new Date(purchase.postedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" }),
-    line: purchase.lines[0], sections: { sales: [], exchange: purchase.lines, return: [] }, ...purchase.amounts, saved: true
-  });
-  state.bills = [sharedPurchaseDraft];
+  sharedPurchaseDraft = sharedBillFromPurchase(purchase);
+  state.bills = [sharedPurchaseDraft, ...sharedPurchaseRecords.filter(({ id }) => id !== purchase.id)];
+}
+
+async function loadSharedPurchases() {
+  const { purchases } = await sharedRequest("/api/pilot/purchases?kind=regular");
+  const superseded = new Set(purchases.map(({ revisionOf }) => revisionOf).filter(Boolean));
+  sharedPurchaseRecords = purchases.filter(({ id }) => !superseded.has(id)).map(sharedBillFromPurchase);
+  const recovered = sharedPurchaseRecords.find(({ id }) => id === sharedPurchasePending?.id);
+  if (recovered) {
+    sharedLastPurchase = recovered;
+    sharedPurchasePending = null;
+    newSharedPurchase();
+    return;
+  }
+  sharedPurchaseDraft = sharedPurchaseRecords.find(({ id }) => id === sharedPurchaseDraft?.id) ?? sharedPurchaseDraft;
+  state.bills = [sharedPurchaseDraft, ...sharedPurchaseRecords.filter(({ id }) => id !== sharedPurchaseDraft.id)];
+}
+
+function captureSharedPurchaseHeader(draft) {
+  document.querySelectorAll(".purchase-invoice-header [data-purchase-header], .purchase-invoice-header [data-header-field]")
+    .forEach((field) => { draft[field.dataset.purchaseHeader || field.dataset.headerField] = field.value; });
+  return { entryNo: String(draft.entryNo || ""), refNo: String(draft.refNo || ""),
+    date: toDateInputValue(draft.date), time: String(draft.time || ""), paymentMode: draft.paymentMode || "Cash",
+    itemCategory: draft.itemCategory || "B2C", bankAccount: "", preparedBy: draft.staffName || "" };
 }
 
 async function saveSharedPurchase() {
-  if (sharedBusy) return;
+  if (sharedBusy || sharedPurchaseReversal) return;
   sharedBusy = true;
   try {
     const bill = sharedPurchaseDraft;
     if (bill.saved) throw new Error("Choose New to start a shared purchase.");
     if (!sharedPurchasePending) {
       const draft = structuredClone(bill);
+      const header = captureSharedPurchaseHeader(draft);
       capturePendingStockEntry(draft);
       const supplierId = draft.customerId || draft.partyId;
       if (!supplierId) throw new Error("Select a shared supplier.");
-      const reference = document.querySelector("[data-shared-purchase-reference]")?.value.trim() || draft.id;
+      const reference = header.refNo.trim() || header.entryNo.trim() || draft.id;
       const keys = ["addition", "discount", "cess", "tdsTcs", "roundOff", "cashPayment"];
       const amounts = Object.fromEntries(keys.filter((key) => draft[key] !== undefined).map((key) => [key, Number(draft[key])]));
-      sharedPurchasePending = { id: draft.id, supplierId, reference, lines: draft.sections.exchange, amounts };
+      const lines = draft.sections.exchange.map((line, index) => ({ ...line,
+        barcode: (!draft.sharedEditOf && line.barcode) || `PI-${draft.id}-${index + 1}` }));
+      sharedPurchasePending = { id: draft.id, supplierId, reference, lines, amounts, header };
     }
-    const { purchase } = await sharedRequest("/api/pilot/purchases", "POST", sharedPurchasePending);
-    showSharedPurchase(purchase);
+    const path = bill.sharedEditOf ? `/api/pilot/purchases/${encodeURIComponent(bill.sharedEditOf)}/replace` : "/api/pilot/purchases";
+    const { purchase } = await sharedRequest(path, "POST", sharedPurchasePending);
+    sharedLastPurchase = sharedBillFromPurchase(purchase);
+    if (bill.sharedEditOf) sharedPurchaseRecords = sharedPurchaseRecords.filter(({ id }) => id !== bill.sharedEditOf);
+    sharedPurchaseRecords.unshift(sharedLastPurchase);
     sharedPurchasePending = null;
-    sharedStatus = `Shared purchase saved. Invoice ID ${purchase.id}.`;
+    newSharedPurchase();
+    sharedStatus = `Purchase ${sharedLastPurchase.entryNo} saved. New entry ready.`;
     state.stock = sharedStock = (await sharedRequest("/api/pilot/stock-register")).stock;
   } catch (error) {
     if (error.status === 400 || error.status === 409) sharedPurchasePending = null;
@@ -1225,21 +1721,65 @@ async function saveSharedPurchase() {
 async function sharedPurchaseAction(action) {
   if (action === "save-current-bill") return saveSharedPurchase();
   if (sharedBusy || sharedPurchasePending) return;
-  if (action === "new-shared-purchase") { newSharedPurchase(); render(); return; }
-  if (action === "close-billing") return refreshSharedWorkspace("Stock");
-  if (action === "refresh") return refreshSharedWorkspace("Purchase");
-  if (action === "edit-current-bill") {
-    const id = window.prompt("Enter the shared purchase invoice ID")?.trim();
-    if (!id) return;
+  if (action === "void-shared-purchase" && sharedPurchaseDraft?.saved) {
+    if (sharedPurchaseReversal) return reverseSharedRegularPurchase();
+    if (sharedPurchaseDraft.reversal) return;
+    return openModal("Reverse purchase invoice", "Enter the reason for reversing this posting.",
+      '<label><span>Reason</span><input name="reason" maxlength="500" required /></label>', "Reverse", "reverseSharedRegularPurchase");
+  }
+  if (sharedPurchaseReversal) return;
+  if (action === "print-last-bill") {
+    const saved = sharedPurchaseDraft?.saved ? sharedPurchaseDraft :
+      sharedPurchaseRecords.find(({ id }) => id === sharedPurchaseDraft?.sharedEditOf) || sharedLastPurchase || sharedPurchaseRecords[0];
+    return saved ? openPrintModal(saved) : toast("No saved purchase invoice is available.");
+  }
+  if (action === "void-bill" && !sharedPurchaseDraft?.saved) {
+    captureSharedPurchaseHeader(sharedPurchaseDraft);
+    sharedPurchaseDraft.sections.exchange.pop();
+    return render();
+  }
+  if (action === "close-billing") return refreshSharedWorkspace("Dashboard");
+  if (action === "refresh") {
+    if (sharedPurchaseDraft && !sharedPurchaseDraft.saved) captureSharedPurchaseHeader(sharedPurchaseDraft);
+    else if (sharedPurchaseDraft?.saved) newSharedPurchase();
+    return refreshSharedWorkspace("Purchase");
+  }
+  if (action === "quick-add-customer") return openPartyModal("Supplier");
+  if (["edit-current-bill", "previous-bill", "next-bill"].includes(action)) {
     try {
-      const { purchase } = await sharedRequest(`/api/pilot/purchases/${encodeURIComponent(id)}`);
-      showSharedPurchase(purchase);
-      sharedStatus = "";
+      await loadSharedPurchases();
+      if (action === "edit-current-bill") return openExistingRecordPicker();
+      const index = sharedPurchaseRecords.findIndex(({ id }) => id === sharedPurchaseDraft.id);
+      const record = sharedPurchaseRecords[index + (action === "previous-bill" ? 1 : -1)];
+      if (!record) return toast("No other saved purchase invoice is available.");
+      sharedPurchaseDraft = record;
+      state.bills = [record, ...sharedPurchaseRecords.filter(({ id }) => id !== record.id)];
+      sharedStatus = record.reversal ? `Shared purchase reversed. ${record.reversal.reason}` : "";
     } catch (error) { sharedStatus = error.message; }
     render();
     return;
   }
   toast("This action is available in the regular demo.");
+}
+
+async function reverseSharedRegularPurchase(reason) {
+  if (sharedBusy || !sharedPurchaseDraft?.saved) return;
+  sharedPurchaseReversal ||= { id: sharedPurchaseDraft.id, reason };
+  sharedBusy = true;
+  try {
+    const { id, reason: pendingReason } = sharedPurchaseReversal;
+    const { purchase } = await sharedRequest(`/api/pilot/purchases/${encodeURIComponent(id)}/reverse`, "POST", { reason: pendingReason });
+    showSharedPurchase(purchase);
+    sharedPurchaseReversal = null;
+    sharedStatus = "Shared purchase reversed.";
+    state.stock = sharedStock = (await sharedRequest("/api/pilot/stock-register")).stock;
+  } catch (error) {
+    if ([400, 403, 404, 409].includes(error.status)) sharedPurchaseReversal = null;
+    sharedStatus = sharedPurchaseReversal ? `${error.message} Retry Delete to confirm the reversal.` : error.message;
+  } finally {
+    sharedBusy = false;
+    render();
+  }
 }
 
 async function saveSharedSale() {
@@ -1250,29 +1790,32 @@ async function saveSharedSale() {
     if (!bill || bill.saved) throw new Error("Choose New to start a shared invoice.");
     if (!sharedSalePending) {
       const candidate = structuredClone(bill);
-      const returning = salesView === "Sales Return";
-      if (returning && !candidate.sharedOriginalSaleId) throw new Error("Use Pick From Sales to select the original invoice.");
+      if (salesView === "Sales Return" && !candidate.sharedOriginalSaleId) throw new Error("Use Pick From Sales to select the original invoice.");
       capturePendingStockEntry(candidate);
       const adjustments = candidate.adjustments ?? {};
       const totals = candidate.totals ?? {};
-      if ((!returning && candidate.sections.return.length) ||
-          [adjustments.salesOrder, adjustments.coupon, totals.addition, totals.rateDifference, totals.dmdAmount,
-            totals.kfcGstAmount, totals.ledgerBalance, totals.billAmountRoundOff].some((value) => Number(value || 0))) {
-        throw new Error("Remove unsupported invoice adjustments before posting.");
-      }
       const lines = candidate.sections.sales;
-      if (lines.some((line) => !line.barcode || Number(line.discount || 0))) {
-        throw new Error("Use the full tagged quantity and the invoice Discount field.");
+      if (lines.some((line) => !line.barcode)) {
+        throw new Error("Enter a barcode for every sale row.");
       }
       const barcodes = lines.map((line) => line.barcode);
       const exchange = candidate.sections.exchange.filter((line) => !line.inactive);
-      const request = returning ? { barcodes, originalSaleId: candidate.sharedOriginalSaleId,
-        returnBarcodes: candidate.sections.return.map(({ barcode }) => barcode) } :
-        { barcodes, ...(exchange.length && { exchange }) };
-      const { preview } = await sharedRequest("/api/pilot/sale-preview", "POST", request);
-      if (preview.lines?.some(({ barcode, qty }) =>
+      const returnBarcodes = candidate.sections.return.filter((line) => !line.inactive).map(({ barcode }) => barcode);
+      const pricingKeys = ["qty", "rate", "va", "vaDiscountPct", "stoneCharge", "discount", "taxPct", "cessPct", "wastage", "dmdAmount"];
+      const pricingEdits = Object.fromEntries(lines.map((line) => [line.barcode.trim().toUpperCase(),
+        Object.fromEntries(pricingKeys.filter((key) => Number.isFinite(line[key])).map((key) => [key, line[key]]))]));
+      const request = { barcodes, ...(barcodes.length && { pricingEdits }), ...(exchange.length && { exchange }), ...(returnBarcodes.length && { returnBarcodes }),
+        ...(returnBarcodes.length && candidate.sharedOriginalSaleId && { originalSaleId: candidate.sharedOriginalSaleId }) };
+      const preview = candidate.sharedEditOf ? null : (await sharedRequest("/api/pilot/sale-preview", "POST", request)).preview;
+      if (preview?.lines?.some(({ barcode, qty }) =>
         Number(lines.find((line) => line.barcode.trim().toUpperCase() === barcode)?.qty) !== qty)) {
         throw new Error("Sell the full quantity recorded for the barcode.");
+      }
+      const quotedReturns = preview?.returnLines ?? (candidate.sharedEditOf ?
+        state.bills.find(({ id }) => id === candidate.sharedEditOf)?.sections.return ?? [] : []);
+      if (quotedReturns.some(({ barcode, qty }) => candidate.sections.return.some((line) => line.barcode?.trim().toUpperCase() === barcode) &&
+        Number(candidate.sections.return.find((line) => line.barcode?.trim().toUpperCase() === barcode)?.qty) !== qty)) {
+        throw new Error("Return the full quantity recorded for the barcode.");
       }
       const discountPaise = Math.round(Number(totals.flatDiscount || 0) * 100);
       const payment = Object.fromEntries(Object.entries(normalizePaymentBreakup(candidate.paymentBreakup))
@@ -1282,12 +1825,28 @@ async function saveSharedSale() {
       }
       const customerId = candidate.customerId || "";
       if (candidate.customer && !customerId) throw new Error("Select the customer from the shared customer list.");
-      if (!window.confirm(`Post shared invoice for ${money((preview.totalPaise - discountPaise) / 100)}?`)) return;
-      sharedSalePending = { ...request, id: candidate.id, quote: preview.quote, discountPaise, payment, customerId };
+      sharedSalePending = { ...request, id: candidate.id, ...(preview && { quote: preview.quote }), discountPaise, payment, customerId,
+        couponPaise: Math.round(Number(adjustments.coupon || 0) * 100),
+        roundOffPaise: Math.round(Number(totals.billAmountRoundOff || 0) * 100),
+        ...(candidate.sharedOrderAdvance?.id && { orderAdvanceId: candidate.sharedOrderAdvance.id }),
+        adjustmentsPaise: Object.fromEntries(Object.entries({ salesOrder: adjustments.salesOrder, addition: totals.addition,
+          rateDifference: totals.rateDifference, dmdAmount: totals.dmdAmount, kfcGstAmount: totals.kfcGstAmount,
+          ledgerBalance: totals.ledgerBalance }).map(([key, value]) => [key, Math.round(Number(value || 0) * 100)])),
+        ...(salesView === "Sales Invoice" && { header: { ...Object.fromEntries(
+          ["entryNo", "refNo", "billNo", "date", "time", "staffId", "staffName", "customerAgent", "itemCategory"].map((key) => [key, String(candidate[key] ?? "")])
+        ), prepareEinvoice: Boolean(candidate.prepareEinvoice) } }),
+        ...(candidate.notes && { notes: candidate.notes }), paymentMode: candidate.paymentMode || "Cash" };
+      sharedSalePendingView = salesView;
     }
-    const { sale } = await sharedRequest("/api/pilot/sales", "POST", sharedSalePending);
+    const endpoint = bill.sharedEditOf ? `/api/pilot/sales/${encodeURIComponent(bill.sharedEditOf)}/replace` : "/api/pilot/sales";
+    const { sale } = await sharedRequest(endpoint, "POST", sharedSalePending);
     state.bills[0] = sharedBillFromSale(sale);
+    if (bill.sharedEditOf) state.bills = state.bills.filter(({ id }) => id !== bill.sharedEditOf);
     sharedSalePending = null;
+    if (salesView === "Sales Invoice") {
+      sharedLastPrintedSale = sale.id;
+      newSalesRecord({ afterSave: true });
+    }
     sharedStatus = `Shared invoice saved. Invoice ID ${sale.id}.`;
     sharedStock = (await sharedRequest("/api/pilot/stock-register")).stock;
     state.stock = sharedStock;
@@ -1300,7 +1859,31 @@ async function saveSharedSale() {
   }
 }
 
-function sharedSalesAction(action) {
+async function openSharedOrderAdvancePicker() {
+  const bill = captureSalesHeaderFields();
+  if (sharedBusy || sharedSalePending || !bill || bill.saved) return;
+  if (!bill.customerId) return toast("Select the invoice customer first.");
+  const customerId = bill.customerId;
+  sharedBusy = true;
+  try {
+    const { advances } = await sharedRequest(`/api/pilot/order-advances?customerId=${encodeURIComponent(customerId)}`);
+    if (currentSalesRecord() !== bill || bill.customerId !== customerId || active !== "Sales" || salesView !== "Sales Invoice") return;
+    const current = bill.sharedOrderAdvance;
+    const options = current && current.customerId === customerId && !advances.some(({ id }) => id === current.id) ?
+      [current, ...advances] : advances;
+    if (!options.length && !current && !bill.adjustments.salesOrder) return toast("No available order advances for this customer.");
+    openModal("Sales Order Advance", "Select an available advance for this customer.",
+      `<label>Order advance<select name="orderAdvance"><option value="">No order advance</option>${options.map((advance) =>
+        `<option value="${escapeHtml(advance.id)}" data-amount="${advance.amountPaise}" ${advance.id === current?.id ? "selected" : ""}>${escapeHtml(advance.reference)} · ${money(advance.amountPaise / 100)}</option>`).join("")}</select></label>`,
+      "OK", "pickSharedOrderAdvance");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    sharedBusy = false;
+  }
+}
+
+function sharedSalesAction(action, source) {
   if (action === "save-current-bill") return saveSharedSale();
   if (sharedBusy) return;
   if (sharedSalePending && action !== "refresh") {
@@ -1308,18 +1891,33 @@ function sharedSalesAction(action) {
     render();
     return;
   }
-  if (action === "new-sales-bill") return newSalesRecord();
+  if (action === "new-sales-bill") {
+    billingView = "Sales";
+    return newSalesRecord();
+  }
+  if (action === "set-billing-return") {
+    billingView = "Return";
+    return render();
+  }
   if (action === "pick-from-sales") return refreshSharedWorkspace("Sales").then(() => {
     if (sharedStaff && !sharedStatus) openExistingRecordPicker("sales-only");
   });
   if (action === "refresh") return refreshSharedWorkspace("Sales");
-  if (action === "close-billing") return refreshSharedWorkspace("Stock");
+  if (action === "close-billing") {
+    expandedNavGroups.delete("Sales");
+    return refreshSharedWorkspace("Dashboard");
+  }
   if (action === "print-last-bill") {
     const bill = currentSalesRecord();
-    if (bill?.saved) window.open(`/api/pilot/sales/${encodeURIComponent(bill.id)}/print`, "_blank", "noopener");
+    const id = bill?.saved ? bill.id : bill?.sharedEditOf || (salesView === "Sales Invoice" ? sharedLastPrintedSale : null);
+    const posted = state.bills.find((record) => record.id === id && record.saved);
+    if (posted) return openPrintModal(posted);
     else toast("Save or reopen an invoice before printing.");
     return;
   }
+  if (action === "help") return window.alert("Sales billing: choose Staff and Agent, enter items, save the bill, and use Edit or Previous/Next to browse saved bills. Enter returned barcodes under Return (F6).");
+  if (action === "quick-add-customer" || action === "open-customer") return openQuickCustomerModal(source);
+  if (["billing-notes", "billing-settings", "repost-bill"].includes(action)) return sharedSalesToolbar(action);
   if (action === "void-bill" && sharedStaff?.role === "admin" && currentSalesRecord()?.saved) {
     openModal("Reverse shared invoice", "Enter a reason for reversing this posting.",
       input("reason", "Reason", "", "text", 'required maxlength="500"'), "Reverse", "reverseSharedSale");
@@ -1332,7 +1930,44 @@ function sharedSalesAction(action) {
       else navigateSalesRecord(action === "previous-bill" ? "previous" : "next");
     });
   }
-  toast("This action is available in the regular demo.");
+  if (action === "void-bill") toast("Reopen a saved invoice as office staff to reverse it.");
+}
+
+async function sharedSalesToolbar(action) {
+  const bill = captureSalesHeaderFields();
+  if (!bill) return toast("No bill is selected.");
+  let details;
+  if (action === "billing-notes") {
+    const notes = window.prompt("Bill notes", bill.notes || "");
+    if (notes === null) return;
+    if (notes.length > 2000) return toast("Bill notes must be 2,000 characters or fewer.");
+    details = { notes };
+  } else if (action === "billing-settings") {
+    const mode = window.prompt("Payment mode: Cash, Credit or Bank", bill.paymentMode || "Cash");
+    if (mode === null) return;
+    const paymentMode = ["Cash", "Credit", "Bank"].find((value) => value.toLowerCase() === mode.trim().toLowerCase());
+    if (!paymentMode) return toast("Use Cash, Credit or Bank.");
+    details = { paymentMode };
+  } else {
+    if (!bill.saved) return toast("Save or reopen an invoice before reposting.");
+    details = { repost: true };
+  }
+  if (!bill.saved) Object.assign(bill, details);
+  else {
+    sharedBusy = true;
+    try {
+      const { sale } = await sharedRequest(`/api/pilot/sales/${encodeURIComponent(bill.id)}/toolbar`, "POST", details);
+      state.bills[0] = sharedBillFromSale(sale);
+    } catch (error) {
+      sharedStatus = error.message;
+      return;
+    } finally {
+      sharedBusy = false;
+      render();
+    }
+  }
+  render();
+  toast(action === "repost-bill" ? "Bill reposted successfully." : "Bill details saved.");
 }
 
 async function reverseSharedSale(reason) {

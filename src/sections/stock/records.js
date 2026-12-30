@@ -133,7 +133,7 @@ function defaultStockAdjustment() {
     entryNo: `SA${String(((state?.stockAdjustments || []).length || 0) + 1).padStart(5, "0")}`,
     date: new Date().toLocaleDateString("en-GB"),
     time: nowTime(),
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     reason: "",
     lines: []
   });
@@ -147,7 +147,7 @@ function normalizeStockAdjustment(record = {}) {
     refNo: record.refNo || "",
     date: record.date || new Date().toLocaleDateString("en-GB"),
     time: record.time || nowTime(),
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     reason: record.reason || "",
     lines: (record.lines || []).map(normalizeStockAdjustmentLine)
   };
@@ -173,7 +173,7 @@ function defaultGoldDeposit(type = "Deposit") {
     date: new Date().toLocaleDateString("en-GB"),
     time: nowTime(),
     dueDate: new Date().toLocaleDateString("en-GB"),
-    preparedBy: state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     lines: []
   }, type);
 }
@@ -192,7 +192,7 @@ function normalizeGoldDeposit(record = {}, fallbackType = "Deposit") {
     time: record.time || nowTime(),
     byAmount: Boolean(record.byAmount),
     partyName: record.partyName || "",
-    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || seed.staffs[0]?.name || "",
+    preparedBy: record.preparedBy || state?.staffs?.[0]?.name || (sharedWorkspace ? sharedStaff?.username : seed.staffs[0]?.name) || "",
     remarks: record.remarks || "",
     dueDate: record.dueDate || new Date().toLocaleDateString("en-GB"),
     balanceWeight: Number(record.balanceWeight ?? totals.totalWeight),

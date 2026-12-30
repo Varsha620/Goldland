@@ -58,11 +58,20 @@ function normalizeSchemeClosure(item = {}) {
 function recalculateSchemeMemberInvestment(memberId) {
   const member = (state.schemes || []).find((item) => item.memberId === memberId); if (!member) return null;
   const openingAmount = Number(member.ledgerOpeningAmount ?? member.opAmount ?? 0), openingWeight = Number(member.ledgerOpeningWeight ?? member.opWeight ?? 0);
-  let contributions = 0, acquiredWeight = 0, refunds = 0, releasedWeight = 0, closed = false, closeDate = "", closeVoucherNo = "";
-  for (const voucher of state.schemeCollections || []) for (const line of voucher.lines || []) if (line.headId === memberId) { const amount = Number(line.amount || 0), rate = Number(line.goldRate || voucher.goldRate || 0); contributions += amount; acquiredWeight += Number(line.weight ?? (rate > 0 ? amount / rate : 0)); }
-  for (const voucher of state.schemeClosures || []) for (const line of voucher.lines || []) if (line.headId === memberId) { const amount = Number(line.amount || 0), averageRate = Number(line.averageRate || voucher.averageGoldRate || 0); refunds += amount; releasedWeight += Number(line.weight ?? (averageRate > 0 ? amount / averageRate : 0)); if (line.mode === "Close") { closed = true; closeDate = voucher.date; closeVoucherNo = voucher.voucherNo; } }
-  member.collection = contributions; member.investedAmount = Math.max(0, openingAmount + contributions - refunds); member.accumulatedWeight = Math.max(0, openingWeight + acquiredWeight - releasedWeight); member.balance = member.investedAmount; member.averageRate = member.accumulatedWeight > 0 ? member.investedAmount / member.accumulatedWeight : 0;
-  member.refundAmount = refunds; member.closeWeight = releasedWeight; member.closeDate = closeDate; member.closeVoucherNo = closeVoucherNo; member.active = !closed && (member.investedAmount > 0 || refunds === 0); member.schemeStatus = member.active ? "Active" : "Closed";
+  const installments = [], settlements = [];
+  for (const voucher of state.schemeCollections || []) for (const line of voucher.lines || []) if (line.headId === memberId) {
+    const amount = Number(line.amount || 0), rate = Number(line.goldRate || voucher.goldRate || 0);
+    installments.push({ amount, weight: Number(line.weight ?? schemeWeight(amount, rate)) });
+  }
+  for (const voucher of state.schemeClosures || []) for (const line of voucher.lines || []) if (line.headId === memberId) {
+    const amount = Number(line.amount || 0), rate = Number(line.averageRate || voucher.averageGoldRate || 0);
+    settlements.push({ amount, weight: Number(line.weight ?? schemeWeight(amount, rate)), mode: line.mode,
+      date: voucher.date, voucherNo: voucher.voucherNo });
+  }
+  const settled = settlements.filter((line) => line.mode === "Close").at(-1);
+  const totals = schemeInvestment(openingAmount, openingWeight, installments, settlements);
+  Object.assign(member, totals, { closeDate: settled?.date || "", closeVoucherNo: settled?.voucherNo || "",
+    schemeStatus: totals.active ? "Active" : "Closed" });
   return member;
 }
 
@@ -71,7 +80,7 @@ function renderScreen() {
   const sidebar = document.querySelector(".sidebar");
   if (sidebar) preservedSidebarScroll = sidebar.scrollTop;
   if (sharedWorkspace && (sharedScreenConnected() || sharedSalePending || sharedPurchasePending ||
-      sharedStockDocumentPending || sharedPurchaseVariantPending || sharedDiamondSalePending)) {
+      sharedStockDocumentPending || sharedPurchaseVariantPending || sharedDiamondSalePending || sharedPdcPending || sharedSchemePending)) {
     void refreshSharedWorkspace();
     return;
   }
@@ -184,13 +193,13 @@ function sidebar() {
             ${MANAGEMENT_ITEMS.map((item) => `<button class="subnav-item ${active === "Management" && managementView === item ? "active" : ""}" data-management="${item}">${item}</button>`).join("")}
           </div>
         </div>
-        <div class="nav-group ${isGroupOpen("Financial Reports") || active === "Financial Reports" ? "open" : ""}">
+        <div class="nav-group ${isGroupOpen("Financial Reports") ? "open" : ""}">
           <button class="nav ${active === "Financial Reports" ? "active" : ""}" data-nav="Financial Reports">${icon("Financial Reports")}<span>Financial Reports</span><span class="chevron">v</span></button>
           <div class="subnav financial-reports-subnav">
             ${FINANCIAL_REPORT_ITEMS.map((item) => `<div class="financial-subnav-entry"><button class="subnav-item ${active === "Financial Reports" && selectedFinancialReport === item ? "active" : ""}" data-financial-report="${escapeHtml(item)}"><span>${escapeHtml(item)}</span>${item === "Voucher Reports" ? "<b>›</b>" : ""}</button>${item === "Voucher Reports" && selectedFinancialReport === "Voucher Reports" ? `<div class="voucher-sidebar-submenu">${VOUCHER_REPORT_ITEMS.map((child) => `<button class="subnav-item ${selectedVoucherReport === child ? "active" : ""}" data-voucher-report="${escapeHtml(child)}">${escapeHtml(child)}</button>`).join("")}</div>` : ""}</div>`).join("")}
           </div>
         </div>
-        <div class="nav-group ${isGroupOpen("Reports") || active === "Reports" ? "open" : ""}">
+        <div class="nav-group ${isGroupOpen("Reports") ? "open" : ""}">
           <button class="nav ${active === "Reports" ? "active" : ""}" data-nav="Reports">${icon("Reports")}<span>Reports</span><span class="chevron">v</span></button>
           <div class="subnav reports-subnav">
             ${REPORT_ROOT_MENU_ITEMS.map((item) => `
@@ -208,13 +217,13 @@ function sidebar() {
             ${dayEndReportNavigation("sidebar")}
           </div>
         </div>
-        <div class="nav-group ${isGroupOpen("Schemes") || active === "Schemes" ? "open" : ""}">
+        <div class="nav-group ${isGroupOpen("Schemes") ? "open" : ""}">
           <button class="nav ${active === "Schemes" ? "active" : ""}" data-nav="Schemes">${icon("Schemes")}<span>Scheme / Chitty</span><span class="chevron">v</span></button>
           <div class="subnav scheme-subnav">
             ${SCHEME_ITEMS.map((item, index) => `<button class="subnav-item ${active === "Schemes" && schemeView === item ? "active" : ""} ${index === 2 || index === 4 ? "scheme-menu-divider" : ""}" data-scheme-section="${escapeHtml(item)}"><span>${escapeHtml(item)}</span>${item === "Scheme Collection" ? "<kbd>Ctrl+Shift+S</kbd>" : ""}</button>`).join("")}
           </div>
         </div>
-        <div class="nav-group ${isGroupOpen("Utilities") || active === "Utilities" ? "open" : ""}">
+        <div class="nav-group ${isGroupOpen("Utilities") ? "open" : ""}">
           <button class="nav ${active === "Utilities" ? "active" : ""}" data-nav="Utilities">${icon("Utilities")}<span>Utilities</span><span class="chevron">v</span></button>
           <div class="subnav utilities-subnav">
             ${UTILITY_ITEMS.map((item) => `<button class="subnav-item ${active === "Utilities" && utilityView === item ? "active" : ""}" data-utility-section="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join("")}
@@ -354,7 +363,7 @@ function route() {
   return reports();
 }
 
-function utilityStatusCard(title, description, status = "Ready") {
-  return `<article class="utility-status-card"><div><span>${escapeHtml(status)}</span><h3>${escapeHtml(title)}</h3><p>${escapeHtml(description)}</p></div><button class="secondary" disabled>Awaiting screen reference</button></article>`;
+function utilityStatusCard(title, description, status = "Ready", actions = '<button class="secondary" disabled>Awaiting screen reference</button>') {
+  return `<article class="utility-status-card"><div><span>${escapeHtml(status)}</span><h3>${escapeHtml(title)}</h3><p>${escapeHtml(description)}</p></div>${actions}</article>`;
 }
 

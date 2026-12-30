@@ -64,6 +64,7 @@ function setupServiceScreens() {
   document.querySelectorAll("[data-service-view]").forEach((button) => {
     button.addEventListener("click", () => {
       serviceWorkView = button.dataset.serviceView;
+      if (sharedWorkspace) return renderScreen();
       renderOperationalKeepingEntry();
     });
   });
@@ -113,6 +114,7 @@ function setupSmithWorkScreens() {
   document.querySelectorAll("[data-smith-work-view]").forEach((button) => {
     button.addEventListener("click", () => {
       smithWorkView = button.dataset.smithWorkView;
+      if (sharedWorkspace) return renderScreen();
       renderOperationalKeepingEntry();
     });
   });
@@ -178,6 +180,7 @@ function setupRefineryScreens() {
   document.querySelectorAll("[data-refinery-view]").forEach((button) => {
     button.addEventListener("click", () => {
       refineryView = button.dataset.refineryView;
+      if (sharedWorkspace) return renderScreen();
       renderOperationalKeepingEntry();
     });
   });

@@ -8,13 +8,13 @@ function complimentaryPurchaseScreen() {
       ${complimentaryToolbar("purchase")}
       <div class="complimentary-header">
         <div class="classic-fields left">
-          <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-complimentary-purchase-field="entryNo" value="${record.entryNo}" /><input data-complimentary-purchase-field="refNo" value="${record.refNo}" /></span></label>
-          <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-complimentary-purchase-field="date" value="${record.date}" /><input data-complimentary-purchase-field="time" value="${record.time}" /></span></label>
+          <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-complimentary-purchase-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-complimentary-purchase-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+          <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-complimentary-purchase-field="date" value="${escapeHtml(record.date)}" /><input data-complimentary-purchase-field="time" value="${escapeHtml(record.time)}" /></span></label>
           <label class="classic-field"><span>Mode</span>${plainSelect("mode", record.mode, ["Credit", "Cash", "Bank"], "data-complimentary-purchase-field")}</label>
         </div>
         <div class="classic-fields right">
-          <label class="classic-field split-field"><span>Party Name</span><span class="field-pair staff-pair"><input class="classic-code" data-complimentary-purchase-field="partyId" value="${record.partyId}" />${complimentaryPartyDropdown("partyName", record.partyName, "data-complimentary-purchase-field", "Supplier")}</span></label>
-          <label class="classic-field"><span>Address</span><input data-complimentary-purchase-field="address" value="${record.address}" /></label>
+          <label class="classic-field split-field"><span>Party Name</span><span class="field-pair staff-pair"><input class="classic-code" data-complimentary-purchase-field="partyId" value="${escapeHtml(record.partyId)}" />${complimentaryPartyDropdown("partyName", record.partyName, "data-complimentary-purchase-field", "Supplier")}</span></label>
+          <label class="classic-field"><span>Address</span><input data-complimentary-purchase-field="address" value="${escapeHtml(record.address)}" /></label>
           <label class="classic-field split-field"><span>Prepared By</span><span class="field-pair staff-pair"><input class="classic-code" value="${staffCodeForName(record.preparedBy)}" readonly />${employeeDropdown("preparedBy", record.preparedBy, "data-complimentary-purchase-field")}</span></label>
         </div>
       </div>
@@ -41,14 +41,14 @@ function complimentaryIssueScreen() {
       ${complimentaryToolbar("issue")}
       <div class="complimentary-header">
         <div class="classic-fields left">
-          <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-complimentary-issue-field="entryNo" value="${record.entryNo}" /><input data-complimentary-issue-field="refNo" value="${record.refNo}" /></span></label>
-          <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-complimentary-issue-field="date" value="${record.date}" /><input data-complimentary-issue-field="time" value="${record.time}" /></span></label>
+          <label class="classic-field split-field"><span>Entry No, Ref No</span><span class="field-pair"><input data-complimentary-issue-field="entryNo" value="${escapeHtml(record.entryNo)}" /><input data-complimentary-issue-field="refNo" value="${escapeHtml(record.refNo)}" /></span></label>
+          <label class="classic-field split-field"><span>Date, Time</span><span class="field-pair"><input data-complimentary-issue-field="date" value="${escapeHtml(record.date)}" /><input data-complimentary-issue-field="time" value="${escapeHtml(record.time)}" /></span></label>
           <label class="classic-field"><span>Issue Type</span>${plainSelect("issueType", record.issueType, ["Sales / Issue", "Gift Issue", "Customer Scheme", "Promotion", "Damaged Replacement"], "data-complimentary-issue-field")}</label>
-          <label class="classic-field"><span>Invoice No</span><input data-complimentary-issue-field="invoiceNo" value="${record.invoiceNo}" /></label>
+          <label class="classic-field"><span>Invoice No</span><input data-complimentary-issue-field="invoiceNo" value="${escapeHtml(record.invoiceNo)}" /></label>
         </div>
         <div class="classic-fields right">
           <label class="classic-field split-field"><span>Prepared</span><span class="field-pair staff-pair"><input class="classic-code" value="${staffCodeForName(record.preparedBy)}" readonly />${employeeDropdown("preparedBy", record.preparedBy, "data-complimentary-issue-field")}</span></label>
-          <label class="classic-field tall-field"><span>Remarks</span><textarea data-complimentary-issue-field="remarks">${record.remarks}</textarea></label>
+          <label class="classic-field tall-field"><span>Remarks</span><textarea data-complimentary-issue-field="remarks">${escapeHtml(record.remarks)}</textarea></label>
         </div>
       </div>
       ${complimentaryIssueTable(record)}
@@ -96,7 +96,7 @@ function complimentaryPurchaseRow(line, index) {
   return `
     <tr class="complimentary-row${selected}" data-complimentary-purchase-row="${index}">
       <td>${index + 1}</td>
-      <td><input class="grid-input" data-complimentary-purchase-line-field="itemId" data-index="${index}" value="${item.itemId}" /></td>
+      <td><input class="grid-input" data-complimentary-purchase-line-field="itemId" data-index="${index}" value="${escapeHtml(item.itemId)}" /></td>
       <td>${complimentaryItemDropdown(index, item.itemName, "purchase")}</td>
       <td><input class="grid-input numeric" inputmode="decimal" data-complimentary-purchase-line-field="quantity" data-index="${index}" value="${moneyValue(item.quantity)}" /></td>
       <td>${complimentaryLineSelect("unit", item.unit, complimentaryUnitOptions(), "purchase", index)}</td>
@@ -127,7 +127,7 @@ function complimentaryIssueRow(line, index) {
   return `
     <tr class="complimentary-row${selected}" data-complimentary-issue-row="${index}">
       <td>${index + 1}</td>
-      <td><input class="grid-input" data-complimentary-issue-line-field="itemId" data-index="${index}" value="${item.itemId}" /></td>
+      <td><input class="grid-input" data-complimentary-issue-line-field="itemId" data-index="${index}" value="${escapeHtml(item.itemId)}" /></td>
       <td>${complimentaryItemDropdown(index, item.itemName, "issue")}</td>
       <td><input class="grid-input numeric" inputmode="decimal" data-complimentary-issue-line-field="quantity" data-index="${index}" value="${moneyValue(item.quantity)}" /></td>
       <td>${complimentaryLineSelect("unit", item.unit, complimentaryUnitOptions(), "issue", index)}</td>

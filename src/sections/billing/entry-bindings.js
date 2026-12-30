@@ -70,7 +70,7 @@ function setupSalesHeaderFields() {
     const record = captureSalesHeaderFields();
     if (record) render();
   }));
-  document.querySelectorAll("[data-sales-payment-field]").forEach((field) => field.addEventListener("change", () => {
+  document.querySelectorAll("[data-sales-payment-field]").forEach((field) => field.addEventListener(sharedWorkspace ? "input" : "change", () => {
     const bill = state.bills?.[0];
     if (!bill) return;
     const key = field.dataset.salesPaymentField;
@@ -81,13 +81,37 @@ function setupSalesHeaderFields() {
     } else {
       bill.paymentBreakup = { ...normalizePaymentBreakup(bill.paymentBreakup), [key]: value };
       bill.paid = 0;
-      bill.totals = { ...bill.totals, cashReceived: Object.values(bill.paymentBreakup).reduce((sum, amount) => sum + Number(amount || 0), 0) };
+      bill.totals = { ...bill.totals, cashReceived: 0 };
     }
     applyBillFinancials(bill);
     saveState();
-    if (sharedWorkspace) return;
+    if (sharedWorkspace) return refreshLiveSalesTotals(field.closest(".classic-billing-shell"));
     render();
   }));
+}
+
+function refreshLiveSalesTotals(shell) {
+  const bottom = shell?.querySelector(".billing-bottom");
+  const bill = state.bills[0];
+  if (!bottom || !bill || bill.saved || salesView !== "Sales Invoice") return;
+  const preview = structuredClone(bill);
+  capturePendingStockEntry(preview, { allowEmpty: true });
+  const template = document.createElement("template");
+  template.innerHTML = billingTotals(preview);
+  const replacement = template.content.firstElementChild;
+  const readouts = (root) => [...root.querySelectorAll(".readout")].filter((row) => row.querySelector("strong"));
+  const oldRows = readouts(bottom);
+  const newRows = readouts(replacement);
+  const balance = oldRows.pop();
+  const newBalance = newRows.pop();
+  const refund = (row) => row?.querySelector("span").textContent === "Refund Amount";
+  if (refund(oldRows.at(-1))) oldRows.pop().remove();
+  if (refund(newRows.at(-1))) balance.before(newRows.pop());
+  oldRows.forEach((row, index) => {
+    row.querySelector("strong").textContent = newRows[index].querySelector("strong").textContent;
+  });
+  balance.querySelector("span").textContent = newBalance.querySelector("span").textContent;
+  balance.querySelector("strong").textContent = newBalance.querySelector("strong").textContent;
 }
 
 function updateCurrentCustomerField(field) {
@@ -399,6 +423,7 @@ function updateEntryPreviewTotals(row, line, section) {
   }
   const returnTotal = shell?.querySelector(".return-bottom .total-block .readout strong");
   if (returnTotal && section === "return") returnTotal.textContent = money(sumLines(previewRows));
+  if (sharedWorkspace && active === "Sales") refreshLiveSalesTotals(shell);
 }
 
 function entryRowsForTotals(row, section) {
@@ -445,7 +470,7 @@ function setupSavedLineEditing() {
 }
 
 function loadSavedLineIntoEntry(row) {
-  if (sharedWorkspace && active === "Sales" && (salesView === "Sales Return" || currentSalesRecord()?.saved || sharedSalePending)) return;
+  if (sharedWorkspace && active === "Sales" && !sharedOrderScreen() && (salesView === "Sales Return" || currentSalesRecord()?.saved || sharedSalePending)) return;
   const line = editableLineForRow(row);
   if (!line) {
     toast("Saved row not found.");
@@ -715,7 +740,7 @@ function readEntryLine(row, section) {
   const editedField = document.activeElement?.closest?.("[data-line-field]")?.dataset?.lineField || "";
   return normalizeBillLine(enrichLineFromItemCatalog({
     id: crypto.randomUUID(),
-    barcode: readText("barcode"),
+    barcode: readText("barcode") || (sharedWorkspace && section === "return" ? row.dataset.linkedBarcode || "" : ""),
     itemCode: readText("itemCode")||barcodeStock?.itemId||"",
     itemId: barcodeStock?.itemId||"",
     item: readText("item"),

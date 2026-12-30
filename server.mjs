@@ -1,15 +1,19 @@
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readAppSource } from "./scripts/app-source.mjs";
 
 const port = Number(process.env.PORT || 4173);
 const localDemo = process.env.GOLDLAND_LOCAL_DEMO === "1";
+const renderHttps = process.env.GOLDLAND_RENDER_HTTPS === "1";
 const pilotDb = localDemo
-  ? fileURLToPath(new URL("./dist/.local-demo/laptop-demo.sqlite", import.meta.url))
+  ? process.env.GOLDLAND_LOCAL_DEMO_DB || fileURLToPath(new URL("./dist/.local-demo/laptop-demo.sqlite", import.meta.url))
   : process.env.GOLDLAND_PILOT_DB;
 const localOrigin = `http://localhost:${port}`;
+if (renderHttps && (localDemo || !pilotDb)) throw new Error("Render requires a dedicated pilot database.");
 let staffRoutes;
 let staffAuth;
 let salesRoutes;
@@ -23,11 +27,13 @@ if (pilotDb) {
     if (origin.protocol !== "https:" || origin.origin !== process.env.GOLDLAND_PILOT_ORIGIN) {
       throw new Error("GOLDLAND_PILOT_ORIGIN must be an HTTPS origin.");
     }
-    const [cert, key] = await Promise.all([
+    if (!renderHttps) {
+      const [cert, key] = await Promise.all([
       readFile(process.env.GOLDLAND_TLS_CERT),
       readFile(process.env.GOLDLAND_TLS_KEY)
     ]);
-    tls = { cert, key };
+      tls = { cert, key };
+    }
   }
   const { openStaffAuth } = await import("./core/staff-auth.mjs");
   const { createStaffAuthRoutes } = await import("./core/staff-auth-http.mjs");
@@ -37,7 +43,26 @@ if (pilotDb) {
   staffAuth = openStaffAuth(pilotDb);
   staffRoutes = createStaffAuthRoutes(staffAuth, origin.origin);
   pilotSales = openSalesStore(pilotDb);
-  salesRoutes = createPilotSalesRoutes({ auth: staffAuth, sales: pilotSales, origin: origin.origin });
+  let recovery;
+  if (process.env.GOLDLAND_RECOVERY_DIR && process.env.GOLDLAND_RECOVERY_KEY) {
+    const directory = resolve(process.env.GOLDLAND_RECOVERY_DIR);
+    const keyFile = resolve(process.env.GOLDLAND_RECOVERY_KEY);
+    const { backUpPilot, restorePilot } = await import("./core/pilot-recovery.mjs");
+    recovery = {
+      async backup() {
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        const file = `goldland-${new Date().toISOString().slice(0, 10)}-${randomUUID()}.glbk`;
+        await backUpPilot({ source: pilotDb, destination: join(directory, file), keyFile });
+        return file;
+      },
+      async restore(file) {
+        const target = `restored-${randomUUID()}.sqlite`;
+        await restorePilot({ source: join(directory, file), destination: join(directory, target), keyFile });
+        return target;
+      }
+    };
+  }
+  salesRoutes = createPilotSalesRoutes({ auth: staffAuth, sales: pilotSales, origin: origin.origin, recovery });
   masters = openMasterStore(pilotDb);
   masterRoutes = createMasterRoutes({ auth: staffAuth, masters, origin: origin.origin });
 }
@@ -48,6 +73,8 @@ const assets = new Map([
   ["/src/app.js", ["./src/app.js", "text/javascript; charset=utf-8"]],
   ["/src/shared/invoice-calculations.js", ["./src/shared/invoice-calculations.js", "text/javascript; charset=utf-8"]],
   ["/src/shared/invoice-copy.js", ["./src/shared/invoice-copy.js", "text/javascript; charset=utf-8"]],
+  ["/src/shared/voucher-calculations.js", ["./src/shared/voucher-calculations.js", "text/javascript; charset=utf-8"]],
+  ["/src/shared/scheme-calculations.js", ["./src/shared/scheme-calculations.js", "text/javascript; charset=utf-8"]],
   ["/src/styles.css", ["./src/styles.css", "text/css; charset=utf-8"]],
   ["/src/barcode.css", ["./src/barcode.css", "text/css; charset=utf-8"]]
 ]);
@@ -60,6 +87,8 @@ const pilotAssets = new Map([
   ["/src/app.js", assets.get("/src/app.js")],
   ["/src/shared/invoice-calculations.js", assets.get("/src/shared/invoice-calculations.js")],
   ["/src/shared/invoice-copy.js", assets.get("/src/shared/invoice-copy.js")],
+  ["/src/shared/voucher-calculations.js", assets.get("/src/shared/voucher-calculations.js")],
+  ["/src/shared/scheme-calculations.js", assets.get("/src/shared/scheme-calculations.js")],
   ["/src/styles.css", assets.get("/src/styles.css")],
   ["/src/barcode.css", assets.get("/src/barcode.css")],
   ["/pilot/sign-in.js", ["./pilot/sign-in.js", "text/javascript; charset=utf-8"]],
@@ -134,6 +163,6 @@ server.on("close", () => {
   staffAuth?.close();
 });
 
-server.listen(port, "127.0.0.1", () => {
+server.listen(port, renderHttps ? "0.0.0.0" : "127.0.0.1", () => {
   console.log(`Goldland is running at ${localDemo ? localOrigin : `${tls ? "https" : "http"}://127.0.0.1:${server.address().port}`}`);
 });

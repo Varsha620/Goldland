@@ -59,14 +59,14 @@ function purchaseReportConfig() {
 }
 
 function purchaseReportSourceRows(includeAll = false) {
-  const sources = (state.bills || [])
-    .filter((bill) => String(bill.type || "").toLowerCase().includes("purchase"))
+  const sources = reportRecords("bills")
+    .filter((bill) => String(bill.type || "").toLowerCase().includes("purchase") && (!sharedWorkspace || bill.type !== "Purchase Return"))
     .map((bill) => ({ record: bill, storage: "bills", view: "Purchase Invoice" }));
   if (includeAll) {
     [
-      [state.directPurchases || [], "directPurchases", "Direct Purchase"],
-      [state.diamondPurchases || [], "diamondPurchases", "Diamond Purchase"],
-      [state.dmdStonePurchases || [], "dmdStonePurchases", "DMD Stone Purchase"]
+      [reportRecords("directPurchases"), "directPurchases", "Direct Purchase"],
+      [reportRecords("diamondPurchases"), "diamondPurchases", "Diamond Purchase"],
+      [reportRecords("dmdStonePurchases"), "dmdStonePurchases", "DMD Stone Purchase"]
     ].forEach(([records, storage, view]) => records.forEach((record) => sources.push({ record, storage, view })));
   }
   return sources
@@ -76,16 +76,17 @@ function purchaseReportSourceRows(includeAll = false) {
 
 function purchaseReportBillRow(bill, storage, view) {
   const sourceLines = (bill.sections?.exchange || []).length ? bill.sections.exchange : (bill.lines || bill.ornamentLines || [bill.line].filter(Boolean));
-  const lines = sourceLines.map((line) => normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, "purchase"));
+  const snapshot = bill.reportFinancials;
+  const lines = snapshot ? sourceLines : sourceLines.map((line) => normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, "purchase"));
   const partyId = bill.customerId || bill.supplierId || bill.partyId || bill.customerCode || "";
   const party = (state.parties || []).find((item) => item.id === partyId || item.customerId === partyId || item.customerCode === partyId || item.name === bill.customer || item.name === bill.partyName || item.name === bill.supplierName) || {};
   const netWeight = lines.reduce((sum, line) => sum + Number(line.net || 0), 0);
-  const billAmount = lines.reduce((sum, line) => sum + Number(line.itemTotal || line.amount || 0), 0);
-  const gst = lines.reduce((sum, line) => sum + Number(line.tax || 0), 0);
-  const cessAmount = lines.reduce((sum, line) => sum + Number(line.cessAmount || 0), 0);
+  const billAmount = snapshot?.billAmount ?? lines.reduce((sum, line) => sum + Number(line.itemTotal || line.amount || 0), 0);
+  const gst = snapshot?.gstVat ?? lines.reduce((sum, line) => sum + Number(line.tax || 0), 0);
+  const cessAmount = snapshot?.cess ?? lines.reduce((sum, line) => sum + Number(line.cessAmount || 0), 0);
   const addition = Number(bill.totals?.addition || bill.addition || 0);
   const discount = Number(bill.totals?.flatDiscount || bill.discount || 0);
-  const invoiceTotal = billAmount + addition - discount + gst + cessAmount;
+  const invoiceTotal = snapshot?.invoiceTotal ?? billAmount + addition - discount + gst + cessAmount;
   return {
     bill,
     lines,
@@ -108,8 +109,8 @@ function purchaseReportBillRow(bill, storage, view) {
     sgst: gst / 2,
     cessAmount,
     invoiceTotal,
-    cashPaid: Number(bill.totals?.cashPaid || bill.totals?.payment || bill.paid || 0),
-    balance: Number(bill.totals?.accountBalance ?? bill.accountBalance ?? bill.balance ?? 0),
+    cashPaid: snapshot?.payment ?? snapshot?.cashPayment ?? Number(bill.totals?.cashPaid || bill.totals?.payment || bill.paid || 0),
+    balance: snapshot?.accountBalance ?? snapshot?.balance ?? Number(bill.totals?.accountBalance ?? bill.accountBalance ?? bill.balance ?? 0),
     salesman: bill.staffName || bill.preparedBy || "Not Set",
     sourceBillId: bill.id || "",
     sourceEntryNo: bill.entryNo || bill.invoiceNo || "",
@@ -256,7 +257,7 @@ function purchaseSalesmanSummaryReportConfig(bills) {
 }
 
 function purchaseDmdBulkConfig(summary) {
-  const records = [...(state.diamondPurchases || []), ...(state.dmdStonePurchases || [])].filter((record) => isDateWithinPeriod(record.date || record.invoiceDate, salesReportOptions.from, salesReportOptions.to));
+  const records = [...reportRecords("diamondPurchases"), ...reportRecords("dmdStonePurchases")].filter((record) => isDateWithinPeriod(record.date || record.invoiceDate, salesReportOptions.from, salesReportOptions.to));
   const details = records.flatMap((record) => (record.lines || record.ornamentLines || []).map((line) => ({ entryNo: record.entryNo || record.invoiceNo || record.id, date: displaySalesDate(record.date || record.invoiceDate), supplier: record.supplierName || record.partyName || "", itemName: line.itemName || line.colorType || "Diamond", carat: Number(line.caratCent || line.carat || 0), pieces: Number(line.pcs || line.qty || 0), purchaseRate: Number(line.purchaseRate || line.rate || 0), amount: Number(line.amount || line.itemTotal || 0) })));
   const number = (key, label, decimals = 3) => ({ key, label, numeric: true, total: true, format: (value) => numberValue(value, decimals) });
   if (!summary) {
@@ -308,7 +309,7 @@ function directGoldPurchaseReportToolbar() {
 }
 
 function directGoldPurchaseReportConfig() {
-  const bills = (state.directPurchases || [])
+  const bills = reportRecords("directPurchases")
     .filter((record) => isDateWithinPeriod(record.date || record.invoiceDate, salesReportOptions.from, salesReportOptions.to))
     .map((record) => directGoldPurchaseReportBillRow(record))
     .filter((row) => row.lines.length || row.billAmount || row.invoiceTotal);
@@ -476,7 +477,7 @@ function directGoldPurchaseReturnReportToolbar() {
 }
 
 function directGoldPurchaseReturnReportConfig() {
-  const bills = (state.directPurchaseReturns || [])
+  const bills = reportRecords("directPurchaseReturns")
     .filter((record) => isDateWithinPeriod(record.date || record.invoiceDate, salesReportOptions.from, salesReportOptions.to))
     .map((record) => purchaseReportBillRow(record, "directPurchaseReturns", "Direct Purchase Return"))
     .filter((row) => row.lines.length || row.billAmount || row.invoiceTotal);
@@ -589,7 +590,7 @@ function diamondSalesReportToolbar() {
 }
 
 function diamondSalesDetailRows() {
-  return salesReportSourceRows("Sales").filter((row) => row.category === "Diamond" || /diamond|talia/i.test(`${row.itemName} ${row.description}`)).map((row) => {
+  const rows = salesReportSourceRows("Sales").filter((row) => row.category === "Diamond" || /diamond|talia/i.test(`${row.itemName} ${row.description}`)).map((row) => {
     const clean = normalizeBillLine(row.bill?.sections?.sales?.find((line) => (line.id || line.barcode) === (row.bill?.sections?.sales?.[row.sl - 1]?.id || row.barcode)) || row.bill?.sections?.sales?.[row.sl - 1] || {}, 0, row.bill, "sales");
     const taxable = Number(row.taxable || Math.max(0, row.amount - row.tax));
     return {
@@ -602,6 +603,21 @@ function diamondSalesDetailRows() {
       drillTarget: "sales", drillStorage: "bills", drillView: "Sales Invoice"
     };
   });
+  if (sharedWorkspace) for (const bill of reportRecords("dmdWholesales")) {
+    if (!isDateWithinPeriod(bill.date, salesReportOptions.from, salesReportOptions.to)) continue;
+    for (const [index, line] of bill.lines.entries()) {
+      const stone = bill.diamondLines?.find((item) => item.barcode === line.barcode);
+      rows.push({ bill, entryNo: bill.entryNo, branchEntryNo: salesBranchEntryNo(bill, index), date: bill.date, entryDate: bill.date,
+        salesman: bill.preparedBy, customer: bill.customer, itemId: line.itemId, itemName: line.itemName,
+        itemDescription: line.itemDescription, barcode: line.barcode, quantity: line.qty,
+        grossWeight: line.gross, stoneWeight: line.colourStoneWt, netWeight: line.netWeight, rate: line.rateRtgs,
+        mcPerGram: line.mcGrm, makingCharge: line.makingCharge, diamondCarat: line.diamondWtCent, diamondCaratType: "Cnt",
+        diamondPieces: stone?.pcs, diamondAmount: line.diamondAmount, diamondLineAmount: line.diamondAmount,
+        taxable: line.amount, lineAmount: line.amount, sourceBillId: bill.id, sourceEntryNo: bill.entryNo,
+        sourceBillNo: bill.invoiceNo, drillTarget: "sales", drillStorage: "dmdWholesales", drillView: "DMD Sales WholeSales" });
+    }
+  }
+  return rows;
 }
 
 function diamondSalesReportConfig() {
@@ -659,7 +675,7 @@ function diamondPurchaseReportToolbar() {
 }
 
 function diamondPurchaseRegisterRow(bill) {
-  const totals = diamondPurchaseFinancials(bill, normalizeDmdWholesaleLine);
+  const totals = bill.reportFinancials || diamondPurchaseFinancials(bill, normalizeDmdWholesaleLine);
   const billAmount = totals.ornamentAmount, diamondAmount = totals.diamondAmount;
   const addition = totals.addition, discount = totals.discount;
   const tax = dmdMoneySum([totals.gst, totals.tcs, -totals.tds]);
@@ -674,7 +690,7 @@ function diamondPurchaseRegisterRow(bill) {
 }
 
 function diamondPurchaseReportConfig() {
-  const rows = (state.diamondPurchases || []).filter((bill) => isDateWithinPeriod(bill.date || bill.invoiceDate, salesReportOptions.from, salesReportOptions.to)).map(diamondPurchaseRegisterRow);
+  const rows = reportRecords("diamondPurchases").filter((bill) => isDateWithinPeriod(bill.date || bill.invoiceDate, salesReportOptions.from, salesReportOptions.to)).map(diamondPurchaseRegisterRow);
   if (salesReportOptions.diamondPurchaseReportOption === "Purchase Report") return diamondPurchaseDetailReportConfig(rows);
   if (salesReportOptions.diamondPurchaseReportOption === "Diamond Report") return diamondPurchaseDiamondReportConfig(rows);
   if (salesReportOptions.diamondPurchaseReportOption === "SR/OP/LP Report") return diamondSrOpLpReportConfig(false, false);
@@ -687,7 +703,7 @@ function diamondPurchaseReportConfig() {
 }
 
 function diamondSrOpLpDetailRows() {
-  return (state.dmdWholesales || [])
+  return reportRecords("dmdWholesales")
     .filter((bill) => isDateWithinPeriod(bill.date || bill.invoiceDate, salesReportOptions.from, salesReportOptions.to))
     .flatMap((bill) => (bill.ornamentLines || []).map((line, index) => {
       const diamond = (bill.diamondLines || []).find((item) => item.barcode && item.barcode === line.barcode) || (bill.diamondLines || [])[index] || {};
@@ -901,12 +917,12 @@ function purchaseReturnReportConfig() {
 
 function purchaseReturnReportSourceRows() {
   const sources = [];
-  (state.bills || []).filter((bill) => {
+  reportRecords("bills").filter((bill) => {
     const type = String(bill.type || "").toLowerCase();
     return type.includes("purchase") && type.includes("return");
   }).forEach((record) => sources.push({ record, storage: "bills", view: "Purchase Return" }));
-  (state.directPurchaseReturns || []).forEach((record) => sources.push({ record, storage: "directPurchaseReturns", view: "Direct Purchase Return" }));
-  (state.diamondPurchaseReturns || []).forEach((record) => sources.push({ record, storage: "diamondPurchaseReturns", view: "Diamond Purchase Return" }));
+  reportRecords("directPurchaseReturns").forEach((record) => sources.push({ record, storage: "directPurchaseReturns", view: "Direct Purchase Return" }));
+  reportRecords("diamondPurchaseReturns").forEach((record) => sources.push({ record, storage: "diamondPurchaseReturns", view: "Diamond Purchase Return" }));
   return sources
     .filter(({ record }) => isDateWithinPeriod(record.date || record.invoiceDate, salesReportOptions.from, salesReportOptions.to))
     .map(({ record, storage, view }) => purchaseReturnReportBillRow(record, storage, view))
@@ -915,14 +931,15 @@ function purchaseReturnReportSourceRows() {
 
 function purchaseReturnReportBillRow(bill, storage, view) {
   const sourceLines = (bill.sections?.exchange || []).length ? bill.sections.exchange : (bill.lines || bill.ornamentLines || bill.diamondLines || [bill.line].filter(Boolean));
-  const lines = sourceLines.map((line) => normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, "purchase-return"));
+  const snapshot = bill.reportFinancials;
+  const lines = snapshot ? sourceLines : sourceLines.map((line) => normalizeBillLine(line, line.amount || line.itemTotal || 0, bill, "purchase-return"));
   const partyId = bill.customerId || bill.supplierId || bill.partyId || bill.customerCode || "";
   const party = (state.parties || []).find((item) => item.id === partyId || item.customerId === partyId || item.customerCode === partyId || item.name === bill.customer || item.name === bill.partyName || item.name === bill.supplierName) || {};
   const billAmount = lines.reduce((sum, line) => sum + Number(line.itemTotal || line.amount || 0), 0) || Number(bill.billAmount || bill.total || 0);
   const gst = lines.reduce((sum, line) => sum + Number(line.tax || 0), 0) || Number(bill.gst || bill.taxAmount || 0);
   const addition = Number(bill.totals?.addition || bill.addition || 0);
   const discount = Number(bill.totals?.flatDiscount || bill.discount || 0);
-  const invoiceTotal = billAmount + addition - discount + gst;
+  const invoiceTotal = snapshot?.invoiceTotal ?? billAmount + addition - discount + gst;
   const entryMode = bill.paymentMode || bill.entryMode || "Cash";
   const explicitCash = bill.totals?.cashPaid ?? bill.totals?.payment ?? bill.paid;
   const cashPaid = Number(explicitCash ?? (String(entryMode).toLowerCase() === "cash" ? invoiceTotal : 0));

@@ -1,5 +1,15 @@
 function bindEvents() {
   if (sharedWorkspace) {
+    if (active === "Schemes" && (sharedSchemePending || (schemeView === "Scheme Collection" && schemeCollectionDraft?.postedAt) ||
+      (schemeView === "Scheme Refund/Close" && schemeClosureDraft?.postedAt))) {
+      document.querySelectorAll("form[data-scheme-collection-form] :is(input, select, textarea, button), form[data-scheme-close-form] :is(input, select, textarea, button), [form='schemeCloseForm'], [form='schemeCollectionForm'], [data-scheme-collection-import]")
+        .forEach((field) => { field.disabled = true; });
+    }
+    if (active === "Accounts" && accountView === "PDC Transactions" &&
+        (sharedPdcPending || pdcDraft(pdcTypeFromView(pdcView)).sharedSaved)) {
+      document.querySelectorAll(".pdc-shell input, .pdc-shell select, .pdc-shell textarea, .pdc-shell .line-delete, .pdc-shell [data-action^='add-pdc-line-']")
+        .forEach((field) => { field.disabled = true; });
+    }
     if (active === "Purchase" && sharedPurchaseVariantView()) setupSharedPurchaseVariantFields();
     if (sharedOpeningPending && active === "Stock" && stockView === OPENING_STOCK_VIEW) {
       document.querySelectorAll("[data-opening-stock-date], [data-opening-stock-row]")
@@ -17,8 +27,17 @@ function bindEvents() {
       document.querySelectorAll(".journal-voucher-shell input, .journal-voucher-shell select, .journal-voucher-shell textarea, .journal-voucher-shell .line-delete, .journal-voucher-shell .compact-action")
         .forEach((field) => { field.disabled = true; });
     }
+    const voucher = active === "Accounts" && sharedVoucherConfig();
+    if (voucher && (voucher.draft().sharedSaved || sharedVoucherPending)) {
+      document.querySelectorAll(`${voucher.shell} input, ${voucher.shell} select, ${voucher.shell} textarea, ${voucher.shell} .line-delete, ${voucher.shell} .compact-action, ${voucher.shell} [data-action="add-expense-entry-line"]`)
+        .forEach((field) => { field.disabled = true; });
+    }
     const documentKind = sharedStockDocumentKind();
     if (documentKind) setupSharedStockDocumentFields(documentKind);
+    if (active === "Barcode" || active === "Stock" || active === "Utilities") {
+      const lookup = document.querySelector("[data-bi-barcode], [data-bm-barcode], [data-shared-barcode], [data-barcode-checking-input], [data-barcode-verification-input]");
+      bindBarcodeSuggestions(lookup, () => sharedStock);
+    }
     if (active === "Sales" && salesView === "DMD Sales WholeSales") {
       document.querySelectorAll('input[name="dmdReturnMode"]').forEach((field) => field.addEventListener("change", () => {
         if (field.checked) currentSalesRecord().paymentMode = field.parentElement.textContent.trim();
@@ -49,6 +68,7 @@ function bindEvents() {
   setupWeightEntryFormatting();
   bindDraggableSalesDatePopup();
   document.querySelector(".content")?.addEventListener("submit", (event) => {
+    if (sharedWorkspace) return;
     if (event.target.matches("[data-day-lock-login], [data-day-lock-form], [data-financial-save-form]")) return;
     const dateField = event.target.querySelector('input[name="date"], input[name="entryDate"], input[data-entry-date], input[type="date"]');
     if (!dateField?.value || !isTransactionDateLocked(dateField.value)) return;
@@ -66,6 +86,7 @@ function bindEvents() {
     const command = button.dataset.dayLockCommand;
     if (command === "close") { utilityAdminAuthenticated = false; active = "Dashboard"; renderScreen(); return; }
     const data = new FormData(document.querySelector("[data-day-lock-form]")), current = state.utilities.dayLock;
+    if (sharedWorkspace) return sharedUtilityAction("day-lock", { command, from: data.get("from"), to: data.get("to") });
     if (command === "lock") {
       const from = String(data.get("from") || ""), to = String(data.get("to") || ""), user = String(data.get("user") || dayLockDraft.user || "Administrator");
       if (!from || !to) { toast("Select both lock dates."); return; }
@@ -78,7 +99,17 @@ function bindEvents() {
       state.utilities.dayLock = { locked: false, from: "", to: "", user: "", lockedAt: "" }; saveState(); render(); toast("Accounting days unlocked.");
     }
   }));
-  document.querySelector("[data-barcode-checking-input]")?.addEventListener("input", (event) => { barcodeCheckingQuery = event.currentTarget.value; renderAndFocus("[data-barcode-checking-input]"); });
+  document.querySelectorAll("[data-recovery-command]").forEach((button) => button.addEventListener("click", () => {
+    const command = button.dataset.recoveryCommand;
+    const file = command === "restore" ? window.prompt("Enter the encrypted Goldland backup filename.")?.trim() : undefined;
+    if (command === "restore" && !file) return;
+    return sharedUtilityAction("backup-restore", { command, file });
+  }));
+  document.querySelector("[data-barcode-checking-input]")?.addEventListener("input", (event) => {
+    if (sharedWorkspace) return lookupSharedBarcodeCheck(event.currentTarget.value);
+    barcodeCheckingQuery = event.currentTarget.value;
+    renderAndFocus("[data-barcode-checking-input]");
+  });
   document.querySelectorAll("[data-barcode-verification-option]").forEach((input) => input.addEventListener("change", () => { barcodeVerification[input.dataset.barcodeVerificationOption] = input.checked; render(); }));
   document.querySelector("[data-barcode-verification-location]")?.addEventListener("change", (event) => { barcodeVerification.location = event.currentTarget.value; });
   document.querySelector("[data-barcode-verification-weight]")?.addEventListener("input", (event) => { barcodeVerification.tagWeight = Number(event.currentTarget.value || 0); });
@@ -124,6 +155,7 @@ function bindEvents() {
   document.querySelectorAll("[data-report-item]").forEach((button) => {
     button.addEventListener("click", () => {
       selectReport(button.dataset.reportItem);
+      if (sharedWorkspace) return renderScreen();
       render();
     });
   });
@@ -507,6 +539,11 @@ function bindEvents() {
   document.querySelectorAll("[data-remove-scheme-line]").forEach((button) => {
     button.addEventListener("click", () => {
       const member = (state.schemes || []).find((item) => item.memberId === selectedSchemeMemberId); if (!member) return;
+      if (sharedWorkspace) {
+        const schemeLines = member.schemeLines.filter((_, index) => index !== Number(button.dataset.removeSchemeLine));
+        if (!schemeLines.length) return promptSharedSchemeReversal("member", member.memberId, member.version);
+        return saveSharedSchemeDirectory("member", { ...member, active: member.enrollmentActive, schemeLines }, selectedSchemeMemberId);
+      }
       member.schemeLines.splice(Number(button.dataset.removeSchemeLine), 1); saveState(); render(); toast("Scheme enrollment removed.");
     });
   });
@@ -515,7 +552,7 @@ function bindEvents() {
   document.querySelector('[data-scheme-collection-form] input[name="autoVoucher"]')?.addEventListener("change", () => { schemeCollectionDraft = captureSchemeCollectionHeader(); render(); });
   document.querySelector('[data-scheme-collection-form] input[name="headId"]')?.addEventListener("input", (event) => {
     const form = event.currentTarget.form, value = event.currentTarget.value.trim().toUpperCase();
-    const member = (state.schemes || []).find((item) => item.memberId.toUpperCase() === value || item.book.toUpperCase() === value); if (!member) return;
+    const member = sharedWorkspace ? sharedSchemeBook(value) : (state.schemes || []).find((item) => item.memberId.toUpperCase() === value || item.book.toUpperCase() === value); if (!member) return;
     form.elements.headId.value = member.memberId; form.elements.book.value = member.book; form.elements.memberName.value = member.member;
     form.elements.schemeId.value = (state.schemeMasters || []).find((item) => item.schemeName.toLowerCase() === String(member.scheme).toLowerCase())?.schemeId || (String(member.scheme).toUpperCase().includes("DIAMOND") ? "DMT" : "MT");
   });
@@ -526,7 +563,7 @@ function bindEvents() {
   });
   document.querySelector("[data-scheme-close-cash-bank]")?.addEventListener("change", () => { schemeClosureDraft = captureSchemeClosureHeader(); render(); });
   document.querySelector('[data-scheme-close-form] input[name="headId"]')?.addEventListener("input", (event) => {
-    const form = event.currentTarget.form, value = event.currentTarget.value.trim().toUpperCase(), member = (state.schemes || []).find((item) => item.memberId.toUpperCase() === value || item.book.toUpperCase() === value); if (!member) return;
+    const form = event.currentTarget.form, value = event.currentTarget.value.trim().toUpperCase(), member = sharedWorkspace ? sharedSchemeBook(value) : (state.schemes || []).find((item) => item.memberId.toUpperCase() === value || item.book.toUpperCase() === value); if (!member) return;
     form.elements.headId.value = member.memberId; form.elements.book.value = member.book; form.elements.memberName.value = member.member; form.elements.schemeId.value = (state.schemeMasters || []).find((item) => item.schemeName.toLowerCase() === String(member.scheme).toLowerCase())?.schemeId || (String(member.scheme).toUpperCase().includes("DIAMOND") ? "DMT" : "MT"); form.elements.amount.value = numericValue(member.investedAmount ?? member.balance ?? member.collection ?? 0); form.elements.weight.value = numericValue(member.accumulatedWeight ?? member.opWeight ?? 0, 3); form.elements.averageGoldRate.value = numericValue(member.averageRate || 0, 3);
   });
   document.querySelector("[data-scheme-report-view]")?.addEventListener("change", (event) => { schemeCollectionReportView = event.currentTarget.value; schemeReportOptions.page = 0; if (schemeCollectionReportView === "Collection Paid/Unpaid") { schemeReportOptions.from = "2025-12-01"; schemeReportOptions.to = "2026-08-06"; } render(); });
@@ -535,7 +572,7 @@ function bindEvents() {
   document.querySelector("[data-scheme-report-paid]")?.addEventListener("change", (event) => { schemeReportOptions.paidStatus = event.currentTarget.value; schemeReportOptions.page = 0; render(); });
   document.querySelector("[data-scheme-report-search]")?.addEventListener("input", (event) => { const query = event.currentTarget.value.toLowerCase(); document.querySelectorAll("[data-scheme-report-member], [data-scheme-collection-report-id], [data-scheme-agent-member], [data-scheme-paid-member]").forEach((row) => row.hidden = !row.textContent.toLowerCase().includes(query)); });
   document.querySelectorAll("[data-scheme-report-member]").forEach((row) => row.addEventListener("dblclick", () => { selectedSchemeMemberId = row.dataset.schemeReportMember; schemeView = "Scheme Members"; renderScreen(); }));
-  document.querySelectorAll("[data-scheme-collection-report-id]").forEach((row) => row.addEventListener("dblclick", () => { const voucher = (state.schemeCollections || []).find((item) => item.id === row.dataset.schemeCollectionReportId); if (!voucher) return; schemeCollectionDraft = normalizeSchemeCollection(voucher); schemeView = "Scheme Collection"; renderScreen(); }));
+  document.querySelectorAll("[data-scheme-collection-report-id]").forEach((row) => row.addEventListener("dblclick", () => { const voucher = (state.schemeCollections || []).find((item) => item.id === row.dataset.schemeCollectionReportId); if (!voucher) return; schemeCollectionDraft = sharedWorkspace ? voucher : normalizeSchemeCollection(voucher); schemeView = "Scheme Collection"; renderScreen(); }));
   document.querySelectorAll("[data-scheme-agent-member]").forEach((row) => row.addEventListener("dblclick", () => { selectedSchemeMemberId = row.dataset.schemeAgentMember; schemeView = "Scheme Members"; renderScreen(); }));
   document.querySelectorAll("[data-scheme-paid-member]").forEach((row) => row.addEventListener("dblclick", () => { selectedSchemeMemberId = row.dataset.schemePaidMember; schemeView = "Scheme Members"; renderScreen(); }));
 
@@ -651,13 +688,14 @@ function bindEvents() {
       expandedNavGroups.add("Work Orders");
       workOrderView = "Complimentary Item";
       complimentaryView = button.dataset.complimentarySection;
-      render();
+      if (sharedWorkspace) renderScreen();
+      else render();
     });
   });
 
   document.querySelectorAll("[data-billing-view]").forEach((button) => {
     button.addEventListener("click", () => {
-      if (sharedWorkspace && !["Sales", "Exchange"].includes(button.dataset.billingView)) return;
+      if (sharedWorkspace && button.dataset.billingView === "Return") return sharedSalesAction("set-billing-return");
       billingView = button.dataset.billingView;
       render();
     });
@@ -791,6 +829,32 @@ function bindEvents() {
   applyPendingDiamondHandoff();
 
   document.onkeydown = (event) => {
+    if (sharedWorkspace && active === "Sales" && salesView === "Sales Invoice" && ["F4", "F5", "F6", "F7"].includes(event.key) &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !document.querySelector(".modal-backdrop")) {
+      event.preventDefault();
+      if (event.key === "F5") return openSharedOrderAdvancePicker();
+      if (event.key === "F6") return sharedSalesAction("set-billing-return");
+      if (sharedBusy || sharedSalePending) return;
+      billingView = event.key === "F4" ? "Sales" : "Exchange";
+      return render();
+    }
+    if (sharedWorkspace && sharedScreenConnected() && active === "Accounts" && accountView === "PDC Transactions" && event.key === "F9") {
+      event.preventDefault();
+      return handleAction(`save-pdc-${pdcTypeFromView(pdcView)}`);
+    }
+    if (sharedWorkspace && active === "Accounts" && sharedScreenConnected() && sharedVoucherConfig() && event.key === "F9") {
+      event.preventDefault();
+      return handleAction(`save-${sharedVoucherConfig().suffix}`);
+    }
+    if (sharedWorkspace && active === "Accounts" && ["Direct Entry", "Custom Voucher"].includes(accountView) && sharedVoucherConfig().draft().sharedSaved &&
+        event.ctrlKey && event.key === "Delete" && !document.querySelector(".modal-backdrop")) {
+      event.preventDefault();
+      return sharedVoucherAction("delete");
+    }
+    if (sharedWorkspace && sharedScreenConnected() && ["refinery-final", "melting-issue"].includes(sharedStockDocumentKind()) && event.key === "F9") {
+      event.preventDefault();
+      return handleAction(`save-${sharedStockDocumentKind()}`);
+    }
     if (sharedWorkspace && sharedScreenConnected() && sharedGoldKind(sharedStockDocumentKind()) && event.key === "F9") {
       event.preventDefault();
       return handleAction(stockView === "Gold Deposit" ? "save-gold-deposit" : "save-gold-withdrawal");
@@ -799,6 +863,8 @@ function bindEvents() {
       event.preventDefault();
       if (salesView === "DMD Sales WholeSales") handleAction("save-dmd-wholesale");
       else if (salesView === "DMD Return/DMD OP") handleAction("save-dmd-return");
+      else if (sharedOrderScreen()) handleAction(salesView === "Sales Order" ? "save-current-bill" :
+        salesView === "Additional Order Advance" ? "save-order-advance" : "save-order-refund");
       else saveSharedSale();
       return;
     }

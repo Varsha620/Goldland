@@ -1,0 +1,18 @@
+[
+  {
+    "barcode": "TRAINING-RING-01",
+    "itemName": "Training ring",
+    "qty": 1,
+    "grossUnits": 22500,
+    "stoneUnits": 2500,
+    "sharedRate": true
+  },
+  {
+    "barcode": "TRAINING-EARRINGS-01",
+    "itemName": "Training pair of earrings",
+    "qty": 2,
+    "grossUnits": 20001,
+    "stoneUnits": 0,
+    "sharedRate": true
+  }
+]

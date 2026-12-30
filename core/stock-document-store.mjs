@@ -1,12 +1,13 @@
 import { calculateBillLine, calculatePurchaseFinancials, calculateDirectPurchaseLine, directPurchaseFinancials } from "../src/shared/invoice-calculations.js";
+import { purchaseLedgerEntries } from "./invoice-ledger.mjs";
 
 const editNumbers = ["wastage", "stoneCharge", "va", "mcGram", "mc", "other", "price", "pmcGram", "vaLimit", "pmc", "purchaseVa", "itemWastage"];
 const editText = ["description", "bisUid", "smith", "barSlno", "model", "size"];
 
 export function installStockDocuments(db, transaction, { Conflict, findTag, findLocation, updateWeights,
-  findPurchase, findItemDetails, latestCorrection, findIntakeTag, findPricing }) {
+  findPurchase, findItemDetails, latestCorrection, findIntakeTag, findPricing, journal }) {
   const docs = db.prepare("SELECT request, snapshot, reversal FROM pilot_stock_documents WHERE id = ?");
-  const list = db.prepare("SELECT id FROM pilot_stock_documents WHERE json_extract(snapshot, '$.kind') = ? ORDER BY rowid DESC LIMIT 100");
+  const list = db.prepare("SELECT id FROM pilot_stock_documents WHERE json_extract(snapshot, '$.kind') = ? ORDER BY rowid DESC LIMIT ?");
   const insert = db.prepare("INSERT INTO pilot_stock_documents(id,kind,request,snapshot) VALUES (?,?,?,?)");
   const link = db.prepare("INSERT INTO pilot_stock_document_tags VALUES (?,?)");
   const hold = db.prepare("INSERT INTO pilot_stock_holds VALUES (?,?)");
@@ -213,6 +214,9 @@ export function installStockDocuments(db, transaction, { Conflict, findTag, find
         else if (!line.closingNos) hold.run(line.barcode, id);
         else updateWeights.run(toUnits(line.closingGross), toUnits(line.closingStone), line.barcode);
       }
+      if (isReturn) journal.postDocumentJournalInTransaction({ ...document, reference: header.entryNo || header.reference || id,
+        label: kind === "purchase-return" ? "Purchase Return" : "Direct Purchase Return", date: header.date,
+        entries: purchaseLedgerEntries(document, true) });
       return getDocument(id);
     });
   }
@@ -249,7 +253,9 @@ export function installStockDocuments(db, transaction, { Conflict, findTag, find
           updateWeights.run(toUnits(line.gross), toUnits(line.stone), line.barcode);
         }
       }
-      reverse.run(JSON.stringify({ reason, reversedBy, reversedAt: new Date().toISOString() }), id);
+      const reversal = { reason, reversedBy, reversedAt: new Date().toISOString() };
+      reverse.run(JSON.stringify(reversal), id);
+      if (document.financials) journal.reverseDocumentJournalInTransaction(kind, id, reversal);
       return getDocument(id);
     });
   }
@@ -282,6 +288,6 @@ export function installStockDocuments(db, transaction, { Conflict, findTag, find
       const document = getDocument(id);
       return document?.kind === kind ? document : null;
     },
-    listStockDocuments: (kind) => list.all(kind).map(({ id }) => getDocument(id))
+    listStockDocuments: (kind, limit = 100) => list.all(kind, limit).map(({ id }) => getDocument(id))
   };
 }

@@ -53,7 +53,7 @@ function sundryDebtorsGeneralData() {
   const from = toDateInputValue(financialReportOptions.from), to = toDateInputValue(financialReportOptions.to);
   const rows = [...customerMap.values()].map((customer) => {
     const candidate = ledgerAccountCandidates().find((item) => String(item.name).toLowerCase() === customer.name.toLowerCase()), transactions = ledgerTransactions(customer.name), prior = transactions.filter((row) => row.sortDate < from), period = transactions.filter((row) => row.sortDate >= from && row.sortDate <= to), opening = Number(candidate?.opening || 0) + prior.reduce((sum, row) => sum + row.debit - row.credit, 0), periodDebit = sumField(period, "debit"), periodCredit = sumField(period, "credit"), closing = opening + periodDebit - periodCredit, debit = (opening >= 0 ? opening : 0) + periodDebit, credit = (opening < 0 ? Math.abs(opening) : 0) + periodCredit;
-    const dueDates = (state.bills || []).filter((bill) => !String(bill.type || "").toLowerCase().includes("purchase") && String(bill.customer || "").toLowerCase() === customer.name.toLowerCase() && bill.dueDate).map((bill) => toDateInputValue(bill.dueDate)).filter(Boolean).sort();
+    const dueDates = reportRecords("bills").filter((bill) => !String(bill.type || "").toLowerCase().includes("purchase") && String(bill.customer || "").toLowerCase() === customer.name.toLowerCase() && bill.dueDate).map((bill) => toDateInputValue(bill.dueDate)).filter(Boolean).sort();
     const latestDueDate = dueDates[dueDates.length - 1] || "", [dueYear = "", dueMonth = "", dueDay = ""] = latestDueDate.split("-");
     return { ...customer, opening, periodDebit, periodCredit, debit, credit, closing, drCr: closing < 0 ? "CR" : "DR", lastDueDate: latestDueDate ? `${dueDay}/${dueMonth}/${dueYear}` : "" };
   }).filter((row) => row.debit || row.credit || row.closing).sort((left, right) => left.id.localeCompare(right.id) || left.name.localeCompare(right.name));
@@ -76,7 +76,7 @@ function sundryCreditorsReportData() {
   };
   (state.parties || []).filter((party) => party.type === "Supplier").forEach(addSupplier);
   (state.accountMasters || []).filter((account) => /sundry creditors|supplier|payable/i.test(account.subSchedule || account.schedule || "")).forEach(addSupplier);
-  (state.bills || []).filter((bill) => String(bill.type || "").toLowerCase().includes("purchase")).forEach((bill) => addSupplier({ id: bill.supplierId || bill.partyId, name: bill.supplier || bill.customer || bill.partyName }));
+  reportRecords("bills").filter((bill) => String(bill.type || "").toLowerCase().includes("purchase")).forEach((bill) => addSupplier({ id: bill.supplierId || bill.partyId, name: bill.supplier || bill.customer || bill.partyName }));
   const from = toDateInputValue(financialReportOptions.from), to = toDateInputValue(financialReportOptions.to);
   const rows = [...supplierMap.values()].map((supplier) => {
     const candidate = ledgerAccountCandidates().find((item) => item.key === supplier.name.toLowerCase()), transactions = ledgerTransactions(supplier.name), period = transactions.filter((row) => row.sortDate >= from && row.sortDate <= to), priorMovement = transactions.filter((row) => row.sortDate < from).reduce((sum, row) => sum + row.debit - row.credit, 0), opening = Number(candidate?.opening || 0) + priorMovement, periodDebit = sumField(period, "debit"), periodCredit = sumField(period, "credit"), debit = (opening > 0 ? opening : 0) + periodDebit, credit = (opening < 0 ? Math.abs(opening) : 0) + periodCredit, balance = debit - credit;
@@ -106,6 +106,7 @@ function voucherReportPlaceholder(name) {
 }
 
 function dayBookPostingRows() {
+  if (sharedWorkspace && ["financial", "operations", "day-account"].includes(sharedReportScope())) return sharedReportLedger;
   const rows = [], add = (record, account, debit = 0, credit = 0, particular = "", drWeight = 0, crWeight = 0, lineOrder = 0) => {
     if (!financialRecordIsPosted(record) || (!Number(debit) && !Number(credit) && !Number(drWeight) && !Number(crWeight))) return;
     const date = record.date || record.entryDate || record.voucherDate; if (!date) return;
@@ -113,13 +114,13 @@ function dayBookPostingRows() {
     rows.push({ date: formatDisplayDate(date), sortDate: toDateInputValue(date), time: record.time || "00:00:00", vouNo, particular: particular || account || "Posting", account: account || "", costCenter: record.costCenter || "", debit: Number(debit || 0), credit: Number(credit || 0), drWeight: Number(drWeight || 0), crWeight: Number(crWeight || 0), lineOrder, voucherType: record.voucherType || record.type || String(vouNo).split(/[\/-]/)[0] || "Other", invoiceNo: record.invoiceNo || record.entryNo || record.billNo || "", paymentMode: record.paymentMode || record.mode || (record.cashAccount ? "Cash" : record.bankAccount ? "Bank" : ""), paymentRef: record.paymentReference || record.reference || record.refNo || "", staffName: record.staffName || record.preparedBy || record.handledBy || "" });
   };
   (state.accounts || []).forEach((r) => add(r, r.ledger, r.debit, r.credit, r.particular, r.drWeight || r.debitWeight, r.crWeight || r.creditWeight));
-  (state.cashReceipts || []).forEach((r) => { const total = cashVoucherFinancials(r, "receipt").totalAmount; add(r, "Cash in Hand", total, 0, r.narration || "Cash Receipt", r.drWeight, 0, 0); (r.lines || []).forEach((l, i) => add(r, l.accountHead, 0, Number(l.amount || 0) - Number(l.discount || 0), l.remarks || l.accountHead, l.drWeight || l.debitWeight, l.crWeight || l.creditWeight, i + 1)); });
-  (state.cashPayments || []).forEach((r) => { (r.lines || []).forEach((l, i) => add(r, l.accountHead, l.amount, 0, l.remarks || l.accountHead, l.drWeight || l.debitWeight, l.crWeight || l.creditWeight, i)); add(r, "Cash in Hand", 0, cashVoucherFinancials(r, "payment").totalAmount, r.narration || "Cash Payment", 0, r.crWeight, 99); });
+  reportRecords("cashReceipts").forEach((r) => { const total = cashVoucherFinancials(r, "receipt").totalAmount; add(r, "Cash in Hand", total, 0, r.narration || "Cash Receipt", r.drWeight, 0, 0); (r.lines || []).forEach((l, i) => add(r, l.accountHead, 0, Number(l.amount || 0) - Number(l.discount || 0), l.remarks || l.accountHead, l.drWeight || l.debitWeight, l.crWeight || l.creditWeight, i + 1)); });
+  reportRecords("cashPayments").forEach((r) => { (r.lines || []).forEach((l, i) => add(r, l.accountHead, l.amount, 0, l.remarks || l.accountHead, l.drWeight || l.debitWeight, l.crWeight || l.creditWeight, i)); add(r, "Cash in Hand", 0, cashVoucherFinancials(r, "payment").totalAmount, r.narration || "Cash Payment", 0, r.crWeight, 99); });
   (state.bankDeposits || []).forEach((r) => { const total = bankTransactionFinancials(r).totalAmount; add(r, r.bankAccount, total, 0, r.narration || "Bank Deposit", r.drWeight, 0, 0); (r.lines || []).forEach((l, i) => add(r, l.accountHead, 0, l.amount, l.remarks || l.accountHead, l.drWeight, l.crWeight, i + 1)); });
   (state.bankWithdrawals || []).forEach((r) => { (r.lines || []).forEach((l, i) => add(r, l.accountHead, l.amount, 0, l.remarks || l.accountHead, l.drWeight, l.crWeight, i)); add(r, r.bankAccount, 0, bankTransactionFinancials(r).totalAmount, r.narration || "Bank Withdrawal", 0, r.crWeight, 99); });
   (state.journalVouchers || []).forEach((r) => (r.lines || []).forEach((l, i) => add(r, l.accountHead, l.debit, l.credit, l.remark || r.narration, l.drWeight || l.debitWeight, l.crWeight || l.creditWeight, i)));
   (state.directEntries || []).forEach((r) => (r.lines || []).forEach((l, i) => { add({ ...r, date: l.date }, l.accountHead, l.payment, l.receipt, l.remark || l.accountHead, l.drWeight, l.crWeight, i); add({ ...r, date: l.date }, r.cashBank, l.receipt, l.payment, l.remark || r.cashBank, l.crWeight, l.drWeight, i + 100); }));
-  (state.bills || []).forEach((r) => appendBillDayBookRows(r, add));
+  reportRecords("bills").forEach((r) => appendBillDayBookRows(r, add));
   ["directPurchases", "diamondPurchases", "dmdStonePurchases"].forEach((key) => (state[key] || []).forEach((r) => appendBillDayBookRows({ ...r, type: r.type || "Purchase" }, add)));
   ["directPurchaseReturns", "diamondPurchaseReturns", "dmdReturns"].forEach((key) => (state[key] || []).forEach((r) => appendReturnDayBookRows(r, add, "Purchase Return")));
   (state.orderAdvances || []).forEach((r) => { const amount = Number(r.amount || r.advanceAmount || r.totalAmount || 0), account = isCanaraBank(r.cashBank) ? r.cashBank : "Cash in Hand"; add(r, account, amount, 0, `Order advance - ${r.partyName || r.customer || ""}`, r.drWeight, 0, 0); add(r, r.partyName || r.customer || "Sales Order Advance", 0, amount, "Order advance liability", 0, r.crWeight, 1); });
@@ -178,14 +179,15 @@ function paymentModeReportRows() {
   const add = (record, type, amount, mode = "", bank = "", extra = {}) => {
     const date = record.collectionDate || record.date || record.joinDate; amount = Number(amount || 0);
     if (!financialRecordIsPosted(record) || !date || !inPeriod(date) || amount <= 0) return;
-    const normalizedMode = /gpay|google\s*pay|phonepe/i.test(mode) ? "UPI" : mode || "Cash", mappedBank = bank || paymentModeBank(normalizedMode);
+    const labels = sharedWorkspace && sharedReportScope() === "day-account" ? { cash: "Cash", card: "Card", bank: "Bank", other: "Other", upi: "UPI" } : {};
+    const normalizedMode = /gpay|google\s*pay|phonepe/i.test(mode) ? "UPI" : labels[String(mode).toLowerCase()] || mode || "Cash", mappedBank = bank || paymentModeBank(normalizedMode);
     rows.push({ type, date: formatDisplayDate(date), sortDate: toDateInputValue(date), entryNo: record.entryNo || record.voucherNo || record.receiptNo || record.refNo || record.book || record.id || "", partyId: extra.partyId || record.partyId || record.customerId || record.memberId || "", customer: extra.customer || record.customer || record.partyName || record.member || "", bookNo: extra.bookNo || record.book || "", amount, cardName: extra.cardName || record.cardName || record.paymentModeName || normalizedMode, bank: mappedBank || record.bankName || record.bankAccount || "" });
   };
-  (state.schemes || []).forEach((r) => add(r, "Scheme", r.collection, r.paymentMode || r.cardName, r.bankName || r.bankAccount, { partyId: r.memberId, customer: `${r.member || ""}${r.book ? ` (${r.book})` : ""}`, bookNo: r.book }));
-  (state.bills || []).filter((r) => !String(r.type || "").toLowerCase().includes("purchase")).forEach((r) => { const breakup = r.paymentBreakup || {}, entries = Object.entries(breakup).filter(([key, value]) => key !== "reference" && Number(value) > 0); if (entries.length) entries.forEach(([mode, amount]) => add(r, "Sales", amount, mode, r.bankAccount || r.cashBank, { partyId: r.customerId, customer: r.customer, bookNo: r.billNo })); else add(r, "Sales", r.paid || r.totals?.cashReceived, r.paymentMode, r.bankAccount || r.cashBank, { partyId: r.customerId, customer: r.customer, bookNo: r.billNo }); });
-  (state.billwiseCollections || []).forEach((r) => add(r, "Collection", r.totalAmount || sumField(r.lines || [], "received") || sumField(r.lines || [], "amount"), r.paymentMode, r.bankAccount, { partyId: r.partyId, customer: r.partyName, bookNo: r.invoiceNo }));
-  (state.orderAdvances || []).forEach((r) => add(r, "Order Advance", r.amount || r.advanceAmount || r.totalAmount, r.paymentMode, r.cashBank, { partyId: r.customerId || r.partyId, customer: r.customer || r.partyName, bookNo: r.orderNo }));
-  (state.cashReceipts || []).forEach((r) => (r.lines || []).forEach((line) => add(r, "Cash Receipt", Number(line.amount || 0) - Number(line.discount || 0), "Cash", "", { partyId: line.headId, customer: line.accountHead, bookNo: line.voucherNo })));
+  reportRecords("schemes").forEach((r) => add(r, "Scheme", r.collection, r.paymentMode || r.cardName, r.bankName || r.bankAccount, { partyId: r.memberId, customer: `${r.member || ""}${r.book ? ` (${r.book})` : ""}`, bookNo: r.book }));
+  reportRecords("bills").filter((r) => !String(r.type || "").toLowerCase().includes("purchase")).forEach((r) => { const breakup = r.paymentBreakup || {}, entries = Object.entries(breakup).filter(([key, value]) => key !== "reference" && Number(value) > 0); if (entries.length) entries.forEach(([mode, amount]) => add(r, "Sales", amount, mode, r.bankAccount || r.cashBank, { partyId: r.customerId, customer: r.customer, bookNo: r.billNo })); else add(r, "Sales", r.paid || r.totals?.cashReceived, r.paymentMode, r.bankAccount || r.cashBank, { partyId: r.customerId, customer: r.customer, bookNo: r.billNo }); });
+  reportRecords("billwiseCollections").forEach((r) => add(r, "Collection", r.totalAmount || sumField(r.lines || [], "received") || sumField(r.lines || [], "amount"), r.paymentMode, r.bankAccount, { partyId: r.partyId, customer: r.partyName, bookNo: r.invoiceNo }));
+  reportRecords("orderAdvances").forEach((r) => add(r, "Order Advance", r.amount || r.advanceAmount || r.totalAmount, r.paymentMode, r.cashBank, { partyId: r.customerId || r.partyId, customer: r.customer || r.partyName, bookNo: r.orderNo }));
+  reportRecords("cashReceipts").forEach((r) => (r.lines || []).forEach((line) => add(r, "Cash Receipt", Number(line.amount || 0) - Number(line.discount || 0), "Cash", "", { partyId: line.headId, customer: line.accountHead, bookNo: line.voucherNo })));
   return rows.sort((a, b) => a.sortDate.localeCompare(b.sortDate) || a.entryNo.localeCompare(b.entryNo));
 }
 
@@ -218,18 +220,25 @@ function businessReportData() {
   const sumRecords = (records, value) => (records || []).filter(inPeriod).reduce((sum, record) => sum + Number(typeof value === "function" ? value(record) : record[value] || 0), 0);
   const countRecords = (records) => (records || []).filter(inPeriod).length;
   const activities = new Map(), set = (name, count, moneyIn = 0, moneyOut = 0, note = "") => activities.set(name, { name, count, moneyIn: Number(moneyIn || 0), moneyOut: Number(moneyOut || 0), net: Number(moneyIn || 0) - Number(moneyOut || 0), note });
-  const bills = (state.bills || []).filter(inPeriod), sales = bills.filter((r) => /sale/i.test(r.type || "") && !/return/i.test(r.type || "")), billPurchases = bills.filter((r) => /purchase/i.test(r.type || "") && !/return/i.test(r.type || ""));
-  const purchaseCollections = [...(state.directPurchases || []), ...(state.diamondPurchases || []), ...(state.dmdStonePurchases || [])], purchaseReturns = [...(state.directPurchaseReturns || []), ...(state.diamondPurchaseReturns || []), ...(state.dmdReturns || [])];
-  const salesAmount = sumRecords(sales, (r) => r.totals?.invoiceTotal ?? r.invoiceTotal ?? r.amount), purchaseAmount = sumRecords([...billPurchases, ...purchaseCollections], (r) => r.totals?.invoiceTotal ?? r.invoiceTotal ?? r.totalAmount ?? r.amount), salesReturns = sumRecords(bills.filter((r) => /sale.*return|return.*sale/i.test(r.type || "")), (r) => r.totalAmount || r.amount || r.totals?.invoiceTotal), purchaseReturnAmount = sumRecords(purchaseReturns, (r) => r.totalAmount || r.amount || r.invoiceTotal);
+  const bills = reportRecords("bills").filter(inPeriod), sales = bills.filter((r) => /sale/i.test(r.type || "") && !/return/i.test(r.type || "")), billPurchases = bills.filter((r) => /purchase/i.test(r.type || "") && !/return/i.test(r.type || ""));
+  const shared = sharedWorkspace && sharedReportScope() === "day-account";
+  const regularReturns = shared ? bills.filter((r) => r.type === "Purchase Return") : [];
+  const salesReturnRecords = bills.filter((r) => /sale.*return|return.*sale/i.test(r.type || "") || (shared && r.type === "Return"));
+  const purchaseCollections = [...reportRecords("directPurchases"), ...reportRecords("diamondPurchases"), ...reportRecords("dmdStonePurchases")];
+  const purchaseReturns = [...regularReturns, ...reportRecords("directPurchaseReturns"), ...reportRecords("diamondPurchaseReturns"), ...reportRecords("dmdReturns")];
+  const salesAmount = sumRecords(sales, (r) => r.reportFinancials?.invoiceTotal ?? r.totals?.invoiceTotal ?? r.invoiceTotal ?? r.amount);
+  const purchaseAmount = sumRecords([...billPurchases, ...purchaseCollections], (r) => r.reportFinancials?.invoiceTotal ?? r.totals?.invoiceTotal ?? r.invoiceTotal ?? r.totalAmount ?? r.amount);
+  const salesReturns = sumRecords(salesReturnRecords, (r) => shared ? Math.abs(r.reportFinancials.invoiceTotal) : r.totalAmount || r.amount || r.totals?.invoiceTotal);
+  const purchaseReturnAmount = sumRecords(purchaseReturns, (r) => r.reportFinancials?.invoiceTotal ?? (r.totalAmount || r.amount || r.invoiceTotal));
   const cashOpening = cashBookReportData().rows[0]?.balance || 0, bankOpening = bankBookReportData().rows[0]?.balance || 0, cashClosing = cashBookReportData().closing, bankClosing = bankBookReportData().closing;
   set("Opening Cash", 1, cashOpening > 0 ? cashOpening : 0, cashOpening < 0 ? Math.abs(cashOpening) : 0, "Balance brought forward"); set("Opening Bank", 1, bankOpening > 0 ? bankOpening : 0, bankOpening < 0 ? Math.abs(bankOpening) : 0, bankOpening < 0 ? "Overdraft brought forward" : "Balance brought forward");
-  set("Cash Receipts", countRecords(state.cashReceipts), sumRecords(state.cashReceipts, (r) => cashVoucherFinancials(r, "receipt").totalAmount), 0); set("Cash Payments", countRecords(state.cashPayments), 0, sumRecords(state.cashPayments, (r) => cashVoucherFinancials(r, "payment").totalAmount));
-  set("Bank Deposits", countRecords(state.bankDeposits), sumRecords(state.bankDeposits, (r) => bankTransactionFinancials(r).totalAmount), 0, "Transfer/activity; not treated as revenue"); set("Bank Withdrawals", countRecords(state.bankWithdrawals), 0, sumRecords(state.bankWithdrawals, (r) => bankTransactionFinancials(r).totalAmount), "Transfer/activity; not treated as expense");
-  set("Sales", sales.length, salesAmount, 0); set("Sales Returns", bills.filter((r) => /sale.*return|return.*sale/i.test(r.type || "")).length, 0, salesReturns); set("Purchases", [...billPurchases, ...purchaseCollections].filter(inPeriod).length, 0, purchaseAmount); set("Purchase Returns", purchaseReturns.filter(inPeriod).length, purchaseReturnAmount, 0);
-  set("Order Advances", countRecords(state.orderAdvances), sumRecords(state.orderAdvances, (r) => r.amount || r.advanceAmount || r.totalAmount), 0); set("Advance Refunds", countRecords(state.orderAdvanceRefunds), 0, sumRecords(state.orderAdvanceRefunds, (r) => r.amount || r.refundAmount || r.totalAmount));
-  set("Scheme Collections", countRecords(state.schemes), sumRecords(state.schemes, "collection"), 0); set("Scheme Refunds", countRecords(state.schemeRefunds), 0, sumRecords(state.schemeRefunds, (r) => r.amount || r.totalAmount)); set("Scheme Closures", countRecords(state.schemeClosures), 0, sumRecords(state.schemeClosures, (r) => r.amount || r.totalAmount));
-  set("Smith Transactions", countRecords(state.smithWorkOrders), 0, sumRecords(state.smithWorkOrders, (r) => r.totalAmount || r.cashPaid || 0)); set("Jeweller Transactions", countRecords(state.jewellerWorkOrders), 0, sumRecords(state.jewellerWorkOrders, (r) => r.totalAmount || r.cashPaid || 0)); set("Refinery Transactions", countRecords(state.refineryFinalReturns), 0, sumRecords(state.refineryFinalReturns, (r) => r.refinerCharge || r.totalAmount || 0)); set("Service / Job", countRecords(state.serviceJobs), sumRecords(state.serviceJobs, (r) => r.receivedAmount || r.totalAmount || 0), sumRecords(state.serviceJobs, (r) => r.expenseAmount || 0));
-  const expenses = (state.expenseEntries || []).filter(inPeriod), utility = expenses.filter((r) => /electric|water|internet|telephone|rent|utility|fuel|maintenance/i.test(`${r.expenseHead || ""} ${r.accountHead || ""} ${r.remarks || ""}`)), other = expenses.filter((r) => !utility.includes(r));
+  set("Cash Receipts", countRecords(reportRecords("cashReceipts")), sumRecords(reportRecords("cashReceipts"), (r) => cashVoucherFinancials(r, "receipt").totalAmount), 0); set("Cash Payments", countRecords(reportRecords("cashPayments")), 0, sumRecords(reportRecords("cashPayments"), (r) => cashVoucherFinancials(r, "payment").totalAmount));
+  set("Bank Deposits", countRecords(reportRecords("bankDeposits")), sumRecords(reportRecords("bankDeposits"), (r) => bankTransactionFinancials(r).totalAmount), 0, "Transfer/activity; not treated as revenue"); set("Bank Withdrawals", countRecords(reportRecords("bankWithdrawals")), 0, sumRecords(reportRecords("bankWithdrawals"), (r) => bankTransactionFinancials(r).totalAmount), "Transfer/activity; not treated as expense");
+  set("Sales", sales.length, salesAmount, 0); set("Sales Returns", salesReturnRecords.length, 0, salesReturns); set("Purchases", [...billPurchases, ...purchaseCollections].filter(inPeriod).length, 0, purchaseAmount); set("Purchase Returns", purchaseReturns.filter(inPeriod).length, purchaseReturnAmount, 0);
+  set("Order Advances", countRecords(reportRecords("orderAdvances")), sumRecords(reportRecords("orderAdvances"), (r) => r.amount || r.advanceAmount || r.totalAmount), 0); set("Advance Refunds", countRecords(reportRecords("orderAdvanceRefunds")), 0, sumRecords(reportRecords("orderAdvanceRefunds"), (r) => r.amount || r.refundAmount || r.totalAmount));
+  set("Scheme Collections", countRecords(reportRecords("schemes")), sumRecords(reportRecords("schemes"), "collection"), 0); set("Scheme Refunds", countRecords(reportRecords("schemeRefunds")), 0, sumRecords(reportRecords("schemeRefunds"), (r) => r.amount || r.totalAmount)); set("Scheme Closures", countRecords(reportRecords("schemeClosures")), 0, sumRecords(reportRecords("schemeClosures"), (r) => r.amount || r.totalAmount));
+  set("Smith Transactions", countRecords(reportRecords("smithWorkOrders")), 0, sumRecords(reportRecords("smithWorkOrders"), (r) => r.totalAmount || r.cashPaid || 0)); set("Jeweller Transactions", countRecords(reportRecords("jewellerWorkOrders")), 0, sumRecords(reportRecords("jewellerWorkOrders"), (r) => r.totalAmount || r.cashPaid || 0)); set("Refinery Transactions", countRecords(reportRecords("refineryFinalReturns")), 0, sumRecords(reportRecords("refineryFinalReturns"), (r) => r.refinerCharge || r.totalAmount || 0)); set("Service / Job", countRecords(reportRecords("serviceJobs")), sumRecords(reportRecords("serviceJobs"), (r) => r.receivedAmount || r.totalAmount || 0), sumRecords(reportRecords("serviceJobs"), (r) => r.expenseAmount || 0));
+  const expenses = reportRecords("expenseEntries").filter(inPeriod), utility = expenses.filter((r) => /electric|water|internet|telephone|rent|utility|fuel|maintenance/i.test(`${r.expenseHead || ""} ${r.accountHead || ""} ${r.remarks || ""}`)), other = expenses.filter((r) => !utility.includes(r));
   set("Utilities", utility.length, 0, sumRecords(utility, (r) => r.totalAmount || r.amount || expenseEntryFinancials(r).totalAmount), utility.length ? "Electricity, water, connectivity, rent and maintenance" : "Ready for upcoming Utility entries"); set("Other Expenses", other.length, 0, sumRecords(other, (r) => r.totalAmount || r.amount || expenseEntryFinancials(r).totalAmount));
   return { activities, cashClosing, bankClosing, salesAmount, purchaseAmount, schemeCollections: activities.get("Scheme Collections").moneyIn, expenseTotal: activities.get("Utilities").moneyOut + activities.get("Other Expenses").moneyOut };
 }
@@ -263,6 +272,7 @@ function financialRecordIsPosted(record = {}) {
 }
 
 function cashBookSourceRows() {
+  if (sharedWorkspace && ["financial", "day-account"].includes(sharedReportScope())) return sharedReportLedger.filter((row) => row.account === "Cash in Hand");
   if (sharedWorkspace) {
     return sharedCashLedgerRows.map(({ date, reference, particular, debitPaise, creditPaise }) => ({
       date: formatDisplayDate(date), sortDate: date, vouNo: reference, particular,
@@ -275,13 +285,13 @@ function cashBookSourceRows() {
     rows.push({ date: formatDisplayDate(date), sortDate: toDateInputValue(date), vouNo: vouNo || "", particular: particular || source, debit: Number(debit || 0), credit: Number(credit || 0), source });
   };
   (state.accounts || []).filter(financialRecordIsPosted).filter((r) => r.ledger === "Cash in Hand").forEach((r) => add(r.date, r.vouNo, r.particular, r.debit, r.credit, "Ledger"));
-  (state.cashReceipts || []).filter(financialRecordIsPosted).filter((r) => r.cashAccount === "Cash in Hand").forEach((r) => add(r.date, r.voucherNo || r.refNo, r.narration || r.lines?.map((l) => l.accountHead).filter(Boolean).join(", ") || "Cash Receipt", cashVoucherFinancials(r, "receipt").totalAmount, 0, "Cash Receipt"));
-  (state.cashPayments || []).filter(financialRecordIsPosted).filter((r) => r.cashAccount === "Cash in Hand").forEach((r) => add(r.date, r.voucherNo || r.refNo, r.narration || r.lines?.map((l) => l.accountHead).filter(Boolean).join(", ") || "Cash Payment", 0, cashVoucherFinancials(r, "payment").totalAmount, "Cash Payment"));
+  reportRecords("cashReceipts").filter(financialRecordIsPosted).filter((r) => r.cashAccount === "Cash in Hand").forEach((r) => add(r.date, r.voucherNo || r.refNo, r.narration || r.lines?.map((l) => l.accountHead).filter(Boolean).join(", ") || "Cash Receipt", cashVoucherFinancials(r, "receipt").totalAmount, 0, "Cash Receipt"));
+  reportRecords("cashPayments").filter(financialRecordIsPosted).filter((r) => r.cashAccount === "Cash in Hand").forEach((r) => add(r.date, r.voucherNo || r.refNo, r.narration || r.lines?.map((l) => l.accountHead).filter(Boolean).join(", ") || "Cash Payment", 0, cashVoucherFinancials(r, "payment").totalAmount, "Cash Payment"));
   (state.billwiseCollections || []).filter(financialRecordIsPosted).filter((r) => r.paymentMode === "Cash").forEach((r) => add(r.date, r.entryNo || r.refNo, `Bill-wise collection - ${r.partyName || ""}`, Number(r.totalAmount || sumField(r.lines || [], "received") || sumField(r.lines || [], "amount")), 0, "Bill-wise Collection"));
   (state.billwisePayments || []).filter(financialRecordIsPosted).filter((r) => r.paymentMode === "Cash").forEach((r) => add(r.date, r.entryNo || r.refNo, `Bill-wise payment - ${r.partyName || ""}`, 0, Number(r.totalAmount || sumField(r.lines || [], "paid") || sumField(r.lines || [], "amount")), "Bill-wise Payment"));
   (state.bankDeposits || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => l.accountHead === "Cash in Hand").forEach((l) => add(r.date, r.voucherNo || r.refNo, `Bank deposit - ${r.bankAccount || ""}`, 0, l.amount, "Bank Deposit")));
   (state.bankWithdrawals || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => l.accountHead === "Cash in Hand").forEach((l) => add(r.date, r.voucherNo || r.refNo, `Bank withdrawal - ${r.bankAccount || ""}`, l.amount, 0, "Bank Withdrawal")));
-  (state.bills || []).filter(financialRecordIsPosted).forEach((bill) => {
+  reportRecords("bills").filter(financialRecordIsPosted).forEach((bill) => {
     const isPurchase = String(bill.type || "").toLowerCase().includes("purchase");
     const cash = Number(bill.totals?.cashReceived ?? bill.totals?.cashPaid ?? bill.paymentBreakup?.cash ?? bill.paid ?? 0);
     add(bill.date, bill.entryNo || bill.billNo || bill.id, `${isPurchase ? "Purchase" : "Sales"} - ${bill.customer || bill.partyName || "Cash party"}`, isPurchase ? 0 : cash, isPurchase ? cash : 0, "Bill");
@@ -317,6 +327,7 @@ function paymentModeBank(mode = "") {
 }
 
 function bankBookSourceRows() {
+  if (sharedWorkspace && ["financial", "day-account"].includes(sharedReportScope())) return sharedReportLedger.filter((row) => isCanaraBank(row.account));
   const rows = [], add = (date, vouNo, particular, debit = 0, credit = 0, source = "") => {
     if (!date || (!Number(debit) && !Number(credit))) return;
     rows.push({ date: formatDisplayDate(date), sortDate: toDateInputValue(date), vouNo: vouNo || "", particular: particular || source, debit: Number(debit || 0), credit: Number(credit || 0), source });
@@ -324,7 +335,7 @@ function bankBookSourceRows() {
   (state.accounts || []).filter(financialRecordIsPosted).filter((r) => isCanaraBank(r.ledger) && !/^balance$/i.test(String(r.particular || "").trim())).forEach((r) => add(r.date, r.vouNo, r.particular, r.debit, r.credit, "Ledger"));
   (state.bankDeposits || []).filter(financialRecordIsPosted).filter((r) => isCanaraBank(r.bankAccount)).forEach((r) => add(r.date, r.voucherNo || r.refNo, r.narration || `Bank deposit${r.lines?.[0]?.accountHead ? ` from ${r.lines[0].accountHead}` : ""}`, bankTransactionFinancials(r).totalAmount, 0, "Bank Deposit"));
   (state.bankWithdrawals || []).filter(financialRecordIsPosted).filter((r) => isCanaraBank(r.bankAccount)).forEach((r) => add(r.date, r.voucherNo || r.refNo, r.narration || `Bank withdrawal${r.lines?.[0]?.accountHead ? ` to ${r.lines[0].accountHead}` : ""}`, 0, bankTransactionFinancials(r).totalAmount, "Bank Withdrawal"));
-  (state.bills || []).filter(financialRecordIsPosted).forEach((bill) => {
+  reportRecords("bills").filter(financialRecordIsPosted).forEach((bill) => {
     const isPurchase = String(bill.type || "").toLowerCase().includes("purchase"), breakup = bill.paymentBreakup || {};
     const mapped = Object.entries(breakup).reduce((sum, [mode, amount]) => sum + (isCanaraBank(paymentModeBank(mode)) || (mode === "bank" && isCanaraBank(bill.bankAccount || bill.cashBank)) ? Number(amount || 0) : 0), 0);
     const directBank = isCanaraBank(bill.bankAccount || bill.cashBank) ? Number(bill.bankPaid || bill.totals?.bankPaid || 0) : 0, amount = mapped + directBank;
@@ -365,8 +376,16 @@ function ledgerAccountCandidates() {
   (state.accountMasters || []).forEach((r) => add(r.accountId, r.accountName, r.mobile, r.openingBalance, r.balanceType, r.costCenter, "Account"));
   (state.parties || []).forEach((r) => add(r.customerId || r.supplierId || r.partyId || r.id, r.name, r.mobile || r.phone, r.openingBalance || 0, r.balanceType || "Dr", r.costCenter, r.type || "Party"));
   (state.staffs || []).forEach((r) => add(r.staffId || r.employeeId || r.id, r.name, r.mobile || r.phone, r.openingBalance || 0, r.balanceType || "Dr", r.costCenter, "Employee"));
-  (state.schemes || []).forEach((r) => add(r.memberId || r.book, r.member, r.mobile, r.opAmount || 0, "Cr", r.costCenter, "Scheme Member"));
-  (state.accounts || []).forEach((r) => add(r.accountId || "", r.ledger, "", 0, "Dr", r.costCenter, "Ledger"));
+  if (sharedWorkspace && (sharedAccountLedgerView() || ["financial", "day-account"].includes(sharedReportScope()))) {
+    const names = sharedAccountLedgerView() ? [...sharedAccountLedgerByName.values()].map((rows) => rows[0].account) :
+      [...new Set(sharedReportLedger.map((row) => row.account))];
+    for (const account of names) {
+      add("", account, "", 0, "Dr", "cost1", "Ledger");
+    }
+  } else {
+    (state.schemes || []).forEach((r) => add(r.memberId || r.book, r.member, r.mobile, r.opAmount || 0, "Cr", r.costCenter, "Scheme Member"));
+    (state.accounts || []).forEach((r) => add(r.accountId || "", r.ledger, "", 0, "Dr", r.costCenter, "Ledger"));
+  }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -412,8 +431,25 @@ function receiptPaymentAccountInfo(line = {}) {
 }
 
 function receiptPaymentReportRows() {
+  if (sharedWorkspace && ["financial", "day-account"].includes(sharedReportScope())) {
+    const vouchers = new Map([
+      ...reportRecords("cashReceipts").map((record) => [record.id, { record, type: "Receipt" }]),
+      ...reportRecords("cashPayments").map((record) => [record.id, { record, type: "Payment" }])
+    ]);
+    return sharedReportLedger.flatMap((row) => {
+      const source = vouchers.get(row.id);
+      if (!source || row.reversal || row.lineOrder === 0 || !isDateWithinPeriod(row.sortDate, financialReportOptions.from, financialReportOptions.to)) return [];
+      const { record, type } = source;
+      const line = record.lines.find((line) => (line.accountHead || line.headId) === row.account) || {};
+      const info = receiptPaymentAccountInfo({ ...line, accountHead: row.account });
+      const amount = type === "Receipt" ? row.credit - row.debit : row.debit - row.credit;
+      return [{ ...row, type, voucherNo: row.vouNo, particulars: row.account, amount, debit: type === "Receipt" ? amount : 0,
+        credit: type === "Payment" ? amount : 0, phone: info.phone, mobile: info.mobile, subSchedule: info.subSchedule,
+        narration: line.remarks || record.narration || "" }];
+    });
+  }
   const rows = [], addRecords = (records, type) => (records || []).filter(financialRecordIsPosted).forEach((record) => (record.lines || []).forEach((line, index) => { const info = receiptPaymentAccountInfo(line), amount = type === "Receipt" ? Math.max(0, Number(line.amount || 0) - Number(line.discount || 0)) : Number(line.amount || 0), date = line.voucherDate || record.date; if (!amount || !isDateWithinPeriod(date, financialReportOptions.from, financialReportOptions.to)) return; rows.push({ type, date: formatDisplayDate(date), sortDate: toDateInputValue(date), time: record.time || "00:00:00", voucherNo: line.voucherNo || record.voucherNo || record.entryNo || record.refNo || "", particulars: info.name, amount, debit: type === "Receipt" ? amount : 0, credit: type === "Payment" ? amount : 0, phone: info.phone, mobile: info.mobile, narration: line.remarks || record.narration || "", subSchedule: info.subSchedule, lineOrder: index }); }));
-  addRecords(state.cashReceipts, "Receipt"); addRecords(state.cashPayments, "Payment");
+  addRecords(reportRecords("cashReceipts"), "Receipt"); addRecords(reportRecords("cashPayments"), "Payment");
   return rows.sort((a, b) => a.sortDate.localeCompare(b.sortDate) || a.time.localeCompare(b.time) || a.voucherNo.localeCompare(b.voucherNo) || a.lineOrder - b.lineOrder);
 }
 
@@ -429,6 +465,15 @@ function receiptsPaymentsReportScreen() {
 }
 
 function journalRegisterReportData() {
+  if (sharedWorkspace && sharedReportScope() === "financial") {
+    const rows = sharedReportLedger.filter((row) => /^Journal Voucher(?: reversal)?$/.test(row.particular) &&
+      isDateWithinPeriod(row.sortDate, financialReportOptions.from, financialReportOptions.to)).map((row) => {
+      const meta = accountMeta(row.account);
+      return { ...row, accountId: meta.id, accountName: row.account, accountType: meta.subSchedule || "Other",
+        debit: row.debit, credit: row.credit, balance: row.debit - row.credit, remark: "", narration: row.particular };
+    });
+    return { rows, totalDebit: sumField(rows, "debit"), totalCredit: sumField(rows, "credit") };
+  }
   const rows = [];
   (state.journalVouchers || []).filter(financialRecordIsPosted).filter((r) => isDateWithinPeriod(r.date, financialReportOptions.from, financialReportOptions.to)).forEach((record) => (record.lines || []).forEach((line, index) => { const meta = accountMeta(line.accountHead), debit = Number(line.debit || 0), credit = Number(line.credit || 0); rows.push({ date: formatDisplayDate(record.date), sortDate: toDateInputValue(record.date), time: record.time || "00:00:00", voucherType: record.type || "JE", invoiceNo: record.voucherNo || record.entryNo || record.refNo || "", accountId: line.accountId || meta.id, accountName: line.accountHead || meta.name, accountType: meta.subSchedule || "Other", debit, credit, balance: debit - credit, remark: line.remark || "", narration: record.narration || "", lineOrder: index }); }));
   rows.sort((a, b) => a.sortDate.localeCompare(b.sortDate) || a.time.localeCompare(b.time) || a.invoiceNo.localeCompare(b.invoiceNo) || a.lineOrder - b.lineOrder);
@@ -460,18 +505,23 @@ function chartOfAccountsReportScreen() {
 }
 
 function ledgerTransactions(accountName) {
+  if (sharedWorkspace && sharedAccountLedgerView()) return sharedAccountLedgerByName.get(accountName.trim().toLowerCase()) || [];
+  if (sharedWorkspace && ["financial", "day-account"].includes(sharedReportScope())) {
+    const name = accountName.trim().toLowerCase();
+    return sharedReportLedger.filter((row) => row.account.trim().toLowerCase() === name);
+  }
   if (accountName === "Cash in Hand") return cashBookSourceRows();
   if (isCanaraBank(accountName)) return bankBookSourceRows();
   const rows = [], same = (value) => String(value || "").trim().toLowerCase() === String(accountName).trim().toLowerCase();
   const add = (date, vouNo, particular, debit = 0, credit = 0, costCenter = "cost1") => { if (date && (Number(debit) || Number(credit)) && (!costCenter || costCenter === "cost1")) rows.push({ date: formatDisplayDate(date), sortDate: toDateInputValue(date), vouNo: vouNo || "", particular: particular || "Ledger posting", debit: Number(debit || 0), credit: Number(credit || 0) }); };
   (state.accounts || []).filter(financialRecordIsPosted).filter((r) => same(r.ledger) && !/^balance$/i.test(String(r.particular || "").trim())).forEach((r) => add(r.date, r.vouNo, r.particular, r.debit, r.credit, r.costCenter));
-  (state.cashReceipts || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(r.date, r.voucherNo || r.refNo, l.remarks || r.narration || "Cash receipt", 0, Number(l.amount || 0) - Number(l.discount || 0), r.costCenter)));
-  (state.cashPayments || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(r.date, r.voucherNo || r.refNo, l.remarks || r.narration || "Cash payment", l.amount, 0, r.costCenter)));
+  reportRecords("cashReceipts").filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(r.date, r.voucherNo || r.refNo, l.remarks || r.narration || "Cash receipt", 0, Number(l.amount || 0) - Number(l.discount || 0), r.costCenter)));
+  reportRecords("cashPayments").filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(r.date, r.voucherNo || r.refNo, l.remarks || r.narration || "Cash payment", l.amount, 0, r.costCenter)));
   (state.bankDeposits || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(r.date, r.voucherNo || r.refNo, l.remarks || r.narration || `Bank deposit to ${r.bankAccount}`, 0, l.amount, r.costCenter)));
   (state.bankWithdrawals || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(r.date, r.voucherNo || r.refNo, l.remarks || r.narration || `Bank withdrawal from ${r.bankAccount}`, l.amount, 0, r.costCenter)));
   (state.journalVouchers || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(r.date, r.voucherNo || r.refNo, l.remark || r.narration || "Journal Voucher", l.debit, l.credit, r.costCenter)));
   (state.directEntries || []).filter(financialRecordIsPosted).forEach((r) => (r.lines || []).filter((l) => same(l.accountHead)).forEach((l) => add(l.date, r.entryNo, l.remark || "Direct Entry", l.payment, l.receipt, r.costCenter)));
-  (state.bills || []).filter(financialRecordIsPosted).filter((r) => same(r.customer) || same(r.partyName)).forEach((r) => { const purchase = String(r.type || "").toLowerCase().includes("purchase"), total = Number(r.invoiceTotal || r.totals?.invoiceTotal || r.amount || 0), paid = Number(r.paid || r.totals?.cashPaid || r.totals?.cashReceived || 0); add(r.date, r.entryNo || r.billNo || r.id, `${purchase ? "Purchase" : "Sales"} invoice`, purchase ? paid : total, purchase ? total : paid, r.costCenter); });
+  reportRecords("bills").filter(financialRecordIsPosted).filter((r) => same(r.customer) || same(r.partyName)).forEach((r) => { const purchase = String(r.type || "").toLowerCase().includes("purchase"), total = Number(r.invoiceTotal || r.totals?.invoiceTotal || r.amount || 0), paid = Number(r.paid || r.totals?.cashPaid || r.totals?.cashReceived || 0); add(r.date, r.entryNo || r.billNo || r.id, `${purchase ? "Purchase" : "Sales"} invoice`, purchase ? paid : total, purchase ? total : paid, r.costCenter); });
   (state.billwiseCollections || []).filter(financialRecordIsPosted).filter((r) => same(r.partyName)).forEach((r) => add(r.date, r.entryNo || r.refNo, "Bill-wise collection", 0, Number(r.totalAmount || sumField(r.lines || [], "received") || sumField(r.lines || [], "amount")), r.costCenter));
   (state.billwisePayments || []).filter(financialRecordIsPosted).filter((r) => same(r.partyName)).forEach((r) => add(r.date, r.entryNo || r.refNo, "Bill-wise payment", Number(r.totalAmount || sumField(r.lines || [], "paid") || sumField(r.lines || [], "amount")), 0, r.costCenter));
   (state.schemes || []).filter(financialRecordIsPosted).filter((r) => same(r.member)).forEach((r) => add(r.collectionDate || r.date || r.joinDate, r.receiptNo || r.book, `Scheme collection - ${r.scheme || ""}`, 0, r.collection, r.costCenter));
@@ -592,7 +642,8 @@ function openingBalanceReportScreen() {
 function handleFinancialReportAction(action) {
   const report = selectedVoucherReport === "Chart Of Accounts" ? chartOfAccountsReportData() : selectedVoucherReport === "Journal Register" ? journalRegisterReportData() : selectedVoucherReport === "Receipts / Payments" ? receiptsPaymentsReportConfig() : selectedVoucherReport === "Account List" ? accountListReportData() : selectedVoucherReport === "Day Book" ? dayBookReportData() : selectedVoucherReport === "Day Account Transactions" ? dayAccountReportConfig() : selectedFinancialReport === "Opening Balance" ? openingBalanceReportData() : selectedFinancialReport === "Trial Balance" ? { rows: trialBalanceReportData().displayRows } : selectedFinancialReport === "Bank Book" ? bankBookReportData() : selectedFinancialReport === "Ledger" && selectedLedgerAccount ? ledgerReportData() : cashBookReportData(), pages = Math.max(1, Math.ceil(report.rows.length / financialReportOptions.pageSize));
   if (action === "financial-show") financialReportOptions = { ...financialReportOptions, shown: true, dateOpen: false, page: 0 };
-  if (action === "financial-show" && sharedWorkspace && selectedFinancialReport === "Cash Book") return refreshSharedWorkspace();
+  if (action === "financial-show" && sharedWorkspace && ["Cash Book", "Ledger"].includes(selectedFinancialReport)) return refreshSharedWorkspace();
+  if (action === "financial-show" && sharedWorkspace && ["financial", "day-account"].includes(sharedReportScope())) return refreshSharedWorkspace();
   if (action === "financial-view-hide") financialReportOptions = { ...financialReportOptions, shown: !financialReportOptions.shown };
   if (action === "financial-date") financialReportOptions = { ...financialReportOptions, dateOpen: !financialReportOptions.dateOpen };
   if (action === "financial-date-cancel") financialReportOptions = { ...financialReportOptions, dateOpen: false };
@@ -600,6 +651,7 @@ function handleFinancialReportAction(action) {
     const from = toDateInputValue(financialReportOptions.from), to = toDateInputValue(financialReportOptions.to);
     if (from > to) { toast("From date cannot be after To date."); return; }
     financialReportOptions = { ...financialReportOptions, dateOpen: false, shown: true, page: 0 };
+    if (sharedWorkspace && selectedFinancialReport === "Ledger") return refreshSharedWorkspace();
   }
   if (action === "financial-first") financialReportOptions = { ...financialReportOptions, page: 0 };
   if (action === "financial-prev") financialReportOptions = { ...financialReportOptions, page: Math.max(0, financialReportOptions.page - 1) };

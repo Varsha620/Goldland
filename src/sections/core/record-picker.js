@@ -163,8 +163,9 @@ function existingRecordsForCurrentScreen(filter = "current") {
   };
 
   if (filter === "sales-only") {
-    const bills = sharedWorkspace && salesView === "Sales Return" ? sharedReturnSources : state.bills || [];
-    bills.filter((bill) => !String(bill.type || "").toLowerCase().includes("purchase")).forEach((bill) => add("Sales Invoice", "bills", bill, { view: "Sales Invoice" }));
+    const bills = sharedWorkspace ? sharedReturnSources : state.bills || [];
+    bills.filter((bill) => !String(bill.type || "").toLowerCase().includes("purchase")).forEach((bill) => add("Sales Invoice", "bills", bill,
+      { view: sharedWorkspace ? "shared-return-source" : "Sales Invoice" }));
     return records;
   }
 
@@ -195,7 +196,7 @@ function existingRecordsForCurrentScreen(filter = "current") {
 function loadExistingRecord(key) {
   const item = existingRecordPickerItems.find((record) => record.key === key);
   if (!item) return;
-  if (sharedWorkspace && salesView === "Sales Return" && item.view === "Sales Invoice") {
+  if (sharedWorkspace && item.view === "shared-return-source") {
     return pickSharedReturnSource(item.id);
   }
   const list = state[item.storage];
@@ -206,6 +207,22 @@ function loadExistingRecord(key) {
   }
   const [record] = list.splice(index, 1);
   list.unshift(record);
+  if (sharedWorkspace && active === "Purchase" && purchaseView === "Purchase Invoice" && record.type === "Purchase Invoice") {
+    sharedPurchaseDraft = record;
+    if (record.saved && !record.reversal) {
+      sharedPurchaseDraft = { ...structuredClone(record), id: crypto.randomUUID(), saved: false, sharedEditOf: record.id };
+      state.bills.unshift(sharedPurchaseDraft);
+    }
+  }
+  if (sharedWorkspace && active === "Sales" && salesView === "Sales Invoice" && item.storage === "bills" &&
+      record.type === "Sale" && record.saved && !record.sharedReversal && record.sections.sales.length &&
+      (sharedStaff?.role === "admin" || sharedStaff?.username === record.sharedPostedBy)) {
+    const draft = structuredClone(record);
+    draft.sharedEditOf = record.id;
+    draft.id = crypto.randomUUID();
+    draft.saved = false;
+    state.bills.unshift(draft);
+  }
   const operationalKind=currentOperationalKind();
   if(operationalKind&&operationalConfig(operationalKind).collection===item.storage){const config=operationalConfig(operationalKind);config.set(config.normalize(structuredClone(record)));closeModal();render();toast('Saved entry loaded.');return;}
   if (item.storage === "salesOrders") {

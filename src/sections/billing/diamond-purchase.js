@@ -21,12 +21,28 @@ function setupDmdPurchaseControls() {
     shell.querySelectorAll('.classic-entry-area').forEach(area => area.hidden = area.dataset.entryKind.endsWith('stone') !== (button.dataset.dmdTab === 'diamond'));
   }));
   document.querySelectorAll('.diamond-purchase-shell').forEach(shell => shell.querySelector('[data-dmd-tab=' + dmdDetailsTab + ']')?.click());
-  document.querySelectorAll('[data-line-field=barcode], [data-line-field=itemCode]').forEach(input => {
+  document.querySelectorAll('[data-line-field=barcode], [data-line-field=itemCode], .classic-billing-shell [data-line-field=itemName]').forEach(input => {
     const autofill=()=>{
       const entryRow=input.closest('tr');
       if(active!=='Sales'||salesView==='Sales Order'||!entryRow||entryRow.dataset.stockFilling)return;
+      if (input.dataset.lineField === "itemName" && !(sharedWorkspace && salesView === "Sales Invoice" && billingView === "Return")) return;
       const stock=findStockByBarcode(input.value);
       input.setCustomValidity?.('');
+      if (sharedWorkspace && salesView === "Sales Invoice" && billingView === "Return") {
+        const code = input.value.trim().toUpperCase();
+        const original = sharedReturnSources.flatMap((bill) => bill.sections.sales.filter((line) =>
+          line.barcode === code && !bill.sharedReturnedBarcodes.includes(code)))[0];
+        if (!original) {
+          if (input.value !== entryRow.dataset.returnItemName) delete entryRow.dataset.linkedBarcode;
+          return;
+        }
+        entryRow.dataset.stockFilling = "1";
+        entryRow.dataset.linkedBarcode = code;
+        entryRow.dataset.returnItemName = original.itemName;
+        try { fillEntryRow(entryRow, original, { weightDecimals: 4 }); }
+        finally { delete entryRow.dataset.stockFilling; }
+        return;
+      }
       if (sharedWorkspace && salesView === "DMD Sales WholeSales") {
         if (!stock?.diamond || stock.status !== "Available") return;
         const values = { itemDescription: stock.itemName, qty: stock.qty, gross: stock.gross };
@@ -47,7 +63,40 @@ function setupDmdPurchaseControls() {
       try{fillEntryRow(entryRow,details,{weightDecimals:4});}finally{delete entryRow.dataset.stockFilling;}
     };
     input.addEventListener('input',autofill);input.addEventListener('change',autofill);
+    if (active === "Sales" && salesView === "Sales Invoice" && billingView === "Sales" &&
+        input.dataset.lineField === "barcode" && input.closest(".classic-billing-shell") && !input.disabled && !input.readOnly) {
+      bindBarcodeSuggestions(input, () => (state.stock || []).filter(isAvailableGoldBarcode));
+    }
   });
+}
+
+function isAvailableGoldBarcode({ qty, nos, diamond, stockLocation }) {
+  return Number(qty ?? nos) > 0 && !diamond && (!stockLocation || stockLocation === "Main Stock");
+}
+
+function bindBarcodeSuggestions(input, candidates) {
+  if (!input || input.disabled || input.readOnly) return;
+  const list = document.createElement("datalist");
+  list.id = `barcode-suggestions-${crypto.randomUUID()}`;
+  input.setAttribute("list", list.id);
+  input.after(list);
+  input.addEventListener("input", () => {
+    list.replaceChildren(...matchingBarcodes(input.value, candidates()).map(({ barcode, itemName, item }) => {
+      const option = document.createElement("option");
+      option.value = barcode;
+      option.label = itemName || item || "";
+      return option;
+    }));
+  });
+}
+
+function matchingBarcodes(value, stock) {
+  const query = String(value).trim().toUpperCase();
+  if (!query) return [];
+  const matches = stock.filter(({ barcode }) => barcode && barcode.toUpperCase().includes(query));
+  return matches.sort((left, right) =>
+    Number(right.barcode.toUpperCase().startsWith(query)) - Number(left.barcode.toUpperCase().startsWith(query)) ||
+    left.barcode.localeCompare(right.barcode)).slice(0, 20);
 }
 function validateDmdPurchase(bill) {
   const ornaments=bill.ornamentLines||[], diamonds=bill.diamondLines||bill.lines||[];
